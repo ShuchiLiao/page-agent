@@ -1,24 +1,27 @@
-import { Motion } from 'ai-motion'
-
-import { isPageDark } from './checkDarkMode'
-
 import styles from './SimulatorMask.module.css'
 import cursorStyles from './cursor.module.css'
 
+const BLOCKED_EVENTS = [
+	'click',
+	'mousedown',
+	'mouseup',
+	'mousemove',
+	'wheel',
+	'keydown',
+	'keyup',
+] as const
+
 export class SimulatorMask extends EventTarget {
-	shown: boolean = false
+	shown = false
 	wrapper = document.createElement('div')
-	motion: Motion | null = null
 
 	#disposed = false
-
 	#cursor = document.createElement('div')
-
 	#currentCursorX = 0
 	#currentCursorY = 0
-
 	#targetCursorX = 0
 	#targetCursorY = 0
+	#rafId = 0
 
 	constructor() {
 		super()
@@ -28,70 +31,36 @@ export class SimulatorMask extends EventTarget {
 		this.wrapper.setAttribute('data-browser-use-ignore', 'true')
 		this.wrapper.setAttribute('data-page-agent-ignore', 'true')
 
-		try {
-			const motion = new Motion({
-				mode: isPageDark() ? 'dark' : 'light',
-				styles: { position: 'absolute', inset: '0' },
-			})
-			this.motion = motion
-			this.wrapper.appendChild(motion.element)
-			motion.autoResize(this.wrapper)
-		} catch (e) {
-			console.warn('[SimulatorMask] Motion overlay unavailable:', e)
+		this.#createBackdrop()
+		this.#createCursor()
+
+		for (const eventName of BLOCKED_EVENTS) {
+			this.wrapper.addEventListener(
+				eventName,
+				(e) => {
+					e.stopPropagation()
+					e.preventDefault()
+				},
+				{ passive: false }
+			)
 		}
 
-		// Capture all mouse, keyboard, and wheel events
-		this.wrapper.addEventListener('click', (e) => {
-			e.stopPropagation()
-			e.preventDefault()
-		})
-		this.wrapper.addEventListener('mousedown', (e) => {
-			e.stopPropagation()
-			e.preventDefault()
-		})
-		this.wrapper.addEventListener('mouseup', (e) => {
-			e.stopPropagation()
-			e.preventDefault()
-		})
-		this.wrapper.addEventListener('mousemove', (e) => {
-			e.stopPropagation()
-			e.preventDefault()
-		})
-		this.wrapper.addEventListener('wheel', (e) => {
-			e.stopPropagation()
-			e.preventDefault()
-		})
-		this.wrapper.addEventListener('keydown', (e) => {
-			e.stopPropagation()
-			e.preventDefault()
-		})
-		this.wrapper.addEventListener('keyup', (e) => {
-			e.stopPropagation()
-			e.preventDefault()
-		})
-
-		// Create AI cursor
-		this.#createCursor()
-		// this.show()
-
 		document.body.appendChild(this.wrapper)
-
 		this.#moveCursorToTarget()
-
-		// global events
-		// @note Mask should be isolated from the rest of the code.
-		// Global events are easier to manage and cleanup.
 
 		const movePointerToListener = (event: Event) => {
 			const { x, y } = (event as CustomEvent).detail
 			this.setCursorPosition(x, y)
 		}
+
 		const clickPointerListener = () => {
 			this.triggerClickAnimation()
 		}
+
 		const enablePassThroughListener = () => {
 			this.wrapper.style.pointerEvents = 'none'
 		}
+
 		const disablePassThroughListener = () => {
 			this.wrapper.style.pointerEvents = 'auto'
 		}
@@ -109,23 +78,58 @@ export class SimulatorMask extends EventTarget {
 		})
 	}
 
+	#createBackdrop() {
+		const backdrop = document.createElement('div')
+		backdrop.className = styles.backdrop
+
+		const statusBadge = document.createElement('div')
+		statusBadge.className = styles.statusBadge
+		statusBadge.innerHTML = `
+      <span class="${styles.statusIcon}">✦</span>
+      <span class="${styles.statusText}">Page Agent is working</span>
+    `
+
+		this.wrapper.appendChild(backdrop)
+		this.wrapper.appendChild(statusBadge)
+	}
+
 	#createCursor() {
 		this.#cursor.className = cursorStyles.cursor
 
-		// Create ripple effect container
-		const rippleContainer = document.createElement('div')
-		rippleContainer.className = cursorStyles.cursorRipple
-		this.#cursor.appendChild(rippleContainer)
+		const trail = document.createElement('div')
+		trail.className = cursorStyles.trail
 
-		// Create filling layer
-		const fillingLayer = document.createElement('div')
-		fillingLayer.className = cursorStyles.cursorFilling
-		this.#cursor.appendChild(fillingLayer)
+		const mascot = document.createElement('div')
+		mascot.className = cursorStyles.mascot
 
-		// Create border layer
-		const borderLayer = document.createElement('div')
-		borderLayer.className = cursorStyles.cursorBorder
-		this.#cursor.appendChild(borderLayer)
+		const face = document.createElement('div')
+		face.className = cursorStyles.face
+		face.textContent = '魔'
+
+		const hair = document.createElement('div')
+		hair.className = cursorStyles.hair
+
+		const wand = document.createElement('div')
+		wand.className = cursorStyles.wand
+
+		const sparkA = document.createElement('div')
+		sparkA.className = `${cursorStyles.spark} ${cursorStyles.sparkA}`
+
+		const sparkB = document.createElement('div')
+		sparkB.className = `${cursorStyles.spark} ${cursorStyles.sparkB}`
+
+		const sparkC = document.createElement('div')
+		sparkC.className = `${cursorStyles.spark} ${cursorStyles.sparkC}`
+
+		mascot.appendChild(hair)
+		mascot.appendChild(face)
+
+		this.#cursor.appendChild(trail)
+		this.#cursor.appendChild(mascot)
+		this.#cursor.appendChild(wand)
+		this.#cursor.appendChild(sparkA)
+		this.#cursor.appendChild(sparkB)
+		this.#cursor.appendChild(sparkC)
 
 		this.wrapper.appendChild(this.#cursor)
 	}
@@ -137,31 +141,23 @@ export class SimulatorMask extends EventTarget {
 		const newY = this.#currentCursorY + (this.#targetCursorY - this.#currentCursorY) * 0.2
 
 		const xDistance = Math.abs(newX - this.#targetCursorX)
+		const yDistance = Math.abs(newY - this.#targetCursorY)
+
 		if (xDistance > 0) {
-			if (xDistance < 2) {
-				this.#currentCursorX = this.#targetCursorX
-			} else {
-				this.#currentCursorX = newX
-			}
+			this.#currentCursorX = xDistance < 2 ? this.#targetCursorX : newX
 			this.#cursor.style.left = `${this.#currentCursorX}px`
 		}
 
-		const yDistance = Math.abs(newY - this.#targetCursorY)
 		if (yDistance > 0) {
-			if (yDistance < 2) {
-				this.#currentCursorY = this.#targetCursorY
-			} else {
-				this.#currentCursorY = newY
-			}
+			this.#currentCursorY = yDistance < 2 ? this.#targetCursorY : newY
 			this.#cursor.style.top = `${this.#currentCursorY}px`
 		}
 
-		requestAnimationFrame(() => this.#moveCursorToTarget())
+		this.#rafId = requestAnimationFrame(() => this.#moveCursorToTarget())
 	}
 
 	setCursorPosition(x: number, y: number) {
 		if (this.#disposed) return
-
 		this.#targetCursorX = x
 		this.#targetCursorY = y
 	}
@@ -170,8 +166,10 @@ export class SimulatorMask extends EventTarget {
 		if (this.#disposed) return
 
 		this.#cursor.classList.remove(cursorStyles.clicking)
-		// Force reflow to restart animation
+
+		// Force reflow to restart animation.
 		void this.#cursor.offsetHeight
+
 		this.#cursor.classList.add(cursorStyles.clicking)
 	}
 
@@ -179,16 +177,13 @@ export class SimulatorMask extends EventTarget {
 		if (this.shown || this.#disposed) return
 
 		this.shown = true
-		this.motion?.start()
-		this.motion?.fadeIn()
-
 		this.wrapper.classList.add(styles.visible)
 
-		// Initialize cursor position
 		this.#currentCursorX = window.innerWidth / 2
 		this.#currentCursorY = window.innerHeight / 2
 		this.#targetCursorX = this.#currentCursorX
 		this.#targetCursorY = this.#currentCursorY
+
 		this.#cursor.style.left = `${this.#currentCursorX}px`
 		this.#cursor.style.top = `${this.#currentCursorY}px`
 	}
@@ -197,20 +192,13 @@ export class SimulatorMask extends EventTarget {
 		if (!this.shown || this.#disposed) return
 
 		this.shown = false
-		this.motion?.fadeOut()
-		this.motion?.pause()
-
 		this.#cursor.classList.remove(cursorStyles.clicking)
-
-		setTimeout(() => {
-			this.wrapper.classList.remove(styles.visible)
-		}, 800) // Match the animation duration
+		this.wrapper.classList.remove(styles.visible)
 	}
 
 	dispose() {
 		this.#disposed = true
-		console.log('dispose SimulatorMask')
-		this.motion?.dispose()
+		cancelAnimationFrame(this.#rafId)
 		this.wrapper.remove()
 		this.dispatchEvent(new Event('dispose'))
 	}

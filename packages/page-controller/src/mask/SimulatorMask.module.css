@@ -1,13 +1,103 @@
 .wrapper {
 	position: fixed;
 	inset: 0;
-	z-index: 2147483641; /* 确保在所有元素之上，除了 panel */
-	cursor: wait;
+	z-index: 2147483641;
+	cursor: none;
 	overflow: hidden;
-
-	display: none;
+	pointer-events: auto;
+	opacity: 0;
+	visibility: hidden;
+	transition:
+		opacity 240ms ease,
+		visibility 240ms ease;
 }
 
 .wrapper.visible {
-	display: block;
+	opacity: 1;
+	visibility: visible;
+}
+
+.backdrop {
+	position: absolute;
+	inset: 0;
+	background:
+		radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.22), transparent 24%),
+		radial-gradient(circle at 80% 30%, rgba(255, 207, 244, 0.2), transparent 26%),
+		radial-gradient(circle at 50% 80%, rgba(196, 230, 255, 0.18), transparent 30%),
+		rgba(18, 24, 38, 0.07);
+	backdrop-filter: blur(1.5px) saturate(1.12);
+}
+
+.backdrop::before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background-image:
+		radial-gradient(circle, rgba(255, 255, 255, 0.75) 0 1px, transparent 1.5px),
+		radial-gradient(circle, rgba(255, 214, 247, 0.65) 0 1px, transparent 1.5px);
+	background-size:
+		42px 42px,
+		68px 68px;
+	background-position:
+		0 0,
+		18px 26px;
+	opacity: 0.34;
+	animation: magic-dust 8s linear infinite;
+}
+
+.statusBadge {
+	position: absolute;
+	right: 24px;
+	bottom: 24px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 14px;
+	border: 1px solid rgba(255, 255, 255, 0.44);
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.62);
+	box-shadow: 0 10px 30px rgba(18, 24, 38, 0.14);
+	color: rgba(44, 54, 78, 0.88);
+	font-size: 13px;
+	font-weight: 600;
+	letter-spacing: 0.01em;
+	backdrop-filter: blur(12px);
+	user-select: none;
+}
+
+.statusIcon {
+	display: inline-flex;
+	width: 18px;
+	height: 18px;
+	align-items: center;
+	justify-content: center;
+	color: #b65cff;
+	animation: status-twinkle 1.2s ease-in-out infinite;
+}
+
+.statusText {
+	white-space: nowrap;
+}
+
+@keyframes magic-dust {
+	from {
+		transform: translate3d(0, 0, 0);
+	}
+
+	to {
+		transform: translate3d(42px, 42px, 0);
+	}
+}
+
+@keyframes status-twinkle {
+	0%,
+	100% {
+		transform: scale(1) rotate(0deg);
+		opacity: 0.72;
+	}
+
+	50% {
+		transform: scale(1.25) rotate(18deg);
+		opacity: 1;
+	}
 }
