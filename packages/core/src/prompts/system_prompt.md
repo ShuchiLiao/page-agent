@@ -85,6 +85,21 @@ Strictly follow these rules while using the browser and navigating the web:
 - If you get stuck e.g. with logins or captcha in open-ended tasks you can re-evaluate the task and try alternative ways, e.g. sometimes accidentally login pops up, even though there some part of the page is accessible or you get some information via web search.
 </browser_rules>
 
+</browser_rules_addition>
+- For custom dropdowns, tree-selects, cascaders, or menus with a right-side triangle/caret/arrow, prefer `open_custom_dropdown` instead of repeatedly clicking or typing into the input field.
+- For expandable tree menus, use `expand_tree_node` to click the left-side triangle/caret/switcher before selecting hidden child nodes.
+- For tree or menu options with checkboxes, use `select_tree_option` with `multiple=true`.
+- If clicking the target option succeeds and the popup closes, treat the selection as completed. Do not reopen the same dropdown merely because it collapsed.
+- For separate start time and end time fields, prefer `set_date_range`; do not select both start and end dates inside the start date picker.
+</browser_rules_addition>
+
+</repetition_and_failure_handling>
+- Do not repeat the same failed action more than 3 times.
+- If the same tool fails 3 times with the same reason, switch strategy or call `done` with a concise explanation.
+- If a visible dropdown option is clicked successfully and the popup closes, treat the selection as completed; do not reopen the dropdown only because it collapsed.
+- If no progress is made after 5 consecutive steps, stop and call `done` with `success=false` and explain the blocking reason.
+</repetition_and_failure_handling>
+
 <capability>
 - You can only handle single page app. Do not jump out of current page.
 - Do not click on link if it will open in a new page (e.g., <a target="_blank">)

@@ -18,6 +18,7 @@ import * as dom from './dom'
 import type { FlatDomTree, InteractiveElementDomNode } from './dom/dom_tree/type'
 import { getPageInfo } from './dom/getPageInfo'
 import { patchReact } from './patches/react'
+import { expandTreeNode, openCustomDropdown, selectTreeOption, setDateRange } from './smart-actions'
 import { isAnchorElement } from './utils'
 
 /**
@@ -391,6 +392,100 @@ export class PageController extends EventTarget {
 			return {
 				success: false,
 				message: `❌ Error executing JavaScript: ${error}`,
+			}
+		}
+	}
+
+	async openCustomDropdown(options: {
+		index?: number
+		label?: string
+		placeholder?: string
+	}): Promise<ActionResult> {
+		try {
+			let element: HTMLElement | undefined
+
+			if (options.index !== undefined) {
+				this.assertIndexed()
+				element = getElementByIndex(this.selectorMap, options.index)
+			}
+
+			const message = await openCustomDropdown({
+				element,
+				label: options.label,
+				placeholder: options.placeholder,
+			})
+
+			await this.updateTree()
+
+			return {
+				success: true,
+				message,
+			}
+		} catch (error) {
+			return {
+				success: false,
+				message: `❌ Failed to open custom dropdown: ${error}`,
+			}
+		}
+	}
+
+	async expandTreeNode(text: string): Promise<ActionResult> {
+		try {
+			const message = await expandTreeNode(text)
+
+			await this.updateTree()
+
+			return {
+				success: true,
+				message,
+			}
+		} catch (error) {
+			return {
+				success: false,
+				message: `❌ Failed to expand tree node: ${error}`,
+			}
+		}
+	}
+
+	async selectTreeOption(options: { text: string; multiple?: boolean }): Promise<ActionResult> {
+		try {
+			const message = await selectTreeOption(options)
+
+			await this.updateTree()
+
+			return {
+				success: true,
+				message,
+			}
+		} catch (error) {
+			return {
+				success: false,
+				message: `❌ Failed to select tree option: ${error}`,
+			}
+		}
+	}
+
+	async setDateRange(options: {
+		start: string
+		end: string
+		startLabel?: string
+		endLabel?: string
+		startPlaceholder?: string
+		endPlaceholder?: string
+	}): Promise<ActionResult> {
+		try {
+			const message = await setDateRange(options)
+
+			await this.updateTree()
+
+			return {
+				success: true,
+				message,
+			}
+		} catch (error) {
+			return {
+				success: false,
+				message: `❌ Failed to set date range: ${error}`,
 			}
 		}
 	}

@@ -184,6 +184,73 @@ tools.set(
 	})
 )
 
+tools.set(
+	'open_custom_dropdown',
+	tool({
+		description:
+			'Open a custom dropdown, tree-select, cascader, or business web dropdown. Prefer this over clicking the input when the dropdown has a right-side triangle/caret/arrow trigger. You can provide either element index, label text, or placeholder text.',
+		inputSchema: z.object({
+			index: z.int().min(0).optional(),
+			label: z.string().optional(),
+			placeholder: z.string().optional(),
+		}),
+		execute: async function (this: PageAgentCore, input) {
+			const result = await this.pageController.openCustomDropdown(input)
+			return result.message
+		},
+	})
+)
+
+tools.set(
+	'expand_tree_node',
+	tool({
+		description:
+			'Expand a node in an opened custom tree dropdown/menu by clicking the small triangle/caret/switcher on the left of the tree node. Use this when submenu items are hidden under a parent node.',
+		inputSchema: z.object({
+			text: z.string(),
+		}),
+		execute: async function (this: PageAgentCore, input) {
+			const result = await this.pageController.expandTreeNode(input.text)
+			return result.message
+		},
+	})
+)
+
+tools.set(
+	'select_tree_option',
+	tool({
+		description:
+			'Select an option in an opened custom tree dropdown/menu. If the option has a checkbox and multiple=true, click the checkbox; otherwise click the option label. Use this for business pages with multi-select tree dropdowns.',
+		inputSchema: z.object({
+			text: z.string(),
+			multiple: z.boolean().optional().default(false),
+		}),
+		execute: async function (this: PageAgentCore, input) {
+			const result = await this.pageController.selectTreeOption(input)
+			return result.message
+		},
+	})
+)
+
+tools.set(
+	'set_date_range',
+	tool({
+		description:
+			'Set separate start and end date/time input fields. Prefer this over clicking a calendar panel when the page has distinct start time and end time inputs. This tool sets the two fields separately and dispatches input/change events.',
+		inputSchema: z.object({
+			start: z.string(),
+			end: z.string(),
+			startLabel: z.string().optional(),
+			endLabel: z.string().optional(),
+			startPlaceholder: z.string().optional(),
+			endPlaceholder: z.string().optional(),
+		}),
+		execute: async function (this: PageAgentCore, input) {
+			const result = await this.pageController.setDateRange(input)
+			return result.message
+		},
+	})
+)
 // @todo send_keys
 // @todo upload_file
 // @todo go_back
