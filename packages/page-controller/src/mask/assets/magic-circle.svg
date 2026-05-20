@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="lineGrad" x1="130" y1="120" x2="890" y2="900" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F7DFA7"/>
+      <stop offset="0.45" stop-color="#F4B7DA"/>
+      <stop offset="1" stop-color="#BFA7FF"/>
+    </linearGradient>
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <path id="outerTextPath" d="M512,116 a396,396 0 1,1 -0.1,0"/>
+    <path id="innerTextPath" d="M512,824 a312,312 0 1,1 0.1,0"/>
+    <style>
+      .main { fill:none; stroke:url(#lineGrad); stroke-linecap:round; stroke-linejoin:round; }
+      .thin { stroke-width:3; opacity:.88; }
+      .mid { stroke-width:5; opacity:.94; }
+      .bold { stroke-width:7; opacity:.98; }
+      .tiny { fill:url(#lineGrad); opacity:.92; }
+      .glyph { font-family: Georgia, 'Times New Roman', serif; font-size:28px; letter-spacing:10px; fill:url(#lineGrad); opacity:.78; }
+    </style>
+  </defs>
+
+  <!-- Transparent background: intentionally no filled background rectangle. -->
+  <g filter="url(#softGlow)">
+    <!-- outer rings -->
+    <circle class="main bold" cx="512" cy="512" r="392"/>
+    <circle class="main thin" cx="512" cy="512" r="365"/>
+    <circle class="main mid" cx="512" cy="512" r="312"/>
+    <circle class="main thin" cx="512" cy="512" r="252"/>
+    <circle class="main thin" cx="512" cy="512" r="92"/>
+
+    <!-- pentagram and pentagon -->
+    <path class="main bold" d="M512 206 L692 760 L220 418 L804 418 L332 760 Z"/>
+    <path class="main thin" d="M512 206 L804 418 L692 760 L332 760 L220 418 Z" opacity=".72"/>
+
+    <!-- secondary geometry -->
+    <path class="main thin" d="M512 206 L512 818" opacity=".55"/>
+    <path class="main thin" d="M220 418 L804 418" opacity=".55"/>
+    <path class="main thin" d="M332 760 L692 760" opacity=".55"/>
+    <path class="main thin" d="M220 418 Q512 146 804 418" opacity=".46"/>
+    <path class="main thin" d="M332 760 Q512 886 692 760" opacity=".46"/>
+
+    <!-- cardinal ticks -->
+    <g class="main mid">
+      <path d="M512 82 L512 142"/>
+      <path d="M512 882 L512 942"/>
+      <path d="M82 512 L142 512"/>
+      <path d="M882 512 L942 512"/>
+      <path d="M208 208 L250 250"/>
+      <path d="M816 208 L774 250"/>
+      <path d="M208 816 L250 774"/>
+      <path d="M816 816 L774 774"/>
+    </g>
+
+    <!-- small star nodes -->
+    <g class="main mid">
+      <path d="M512 172 l13 27 30 4 -22 21 5 30 -26-14 -26 14 5-30 -22-21 30-4z"/>
+      <path d="M838 408 l10 20 22 3 -16 16 4 22 -20-10 -20 10 4-22 -16-16 22-3z"/>
+      <path d="M705 789 l10 20 22 3 -16 16 4 22 -20-10 -20 10 4-22 -16-16 22-3z"/>
+      <path d="M319 789 l10 20 22 3 -16 16 4 22 -20-10 -20 10 4-22 -16-16 22-3z"/>
+      <path d="M186 408 l10 20 22 3 -16 16 4 22 -20-10 -20 10 4-22 -16-16 22-3z"/>
+    </g>
+
+    <!-- moon arcs -->
+    <path class="main mid" d="M480 512a60 60 0 1 0 64-99a78 78 0 1 1-64 99z" opacity=".86"/>
+    <circle class="main thin" cx="512" cy="512" r="38" opacity=".70"/>
+
+    <!-- decorative runes/text-like original glyph ring -->
+    <text class="glyph">
+      <textPath href="#outerTextPath" startOffset="3%">✦  AELIA  LUMEN  STELLA  NOXA  ORA  VITA  MIRA  ✦  AELIA  LUMEN  STELLA  NOXA  ORA  VITA  MIRA  ✦</textPath>
+    </text>
+    <text class="glyph" font-size="22" letter-spacing="8" opacity=".64">
+      <textPath href="#innerTextPath" startOffset="8%">✧  SOL  LUNA  COR  ARCANA  FLOS  ASTRA  VEL  ✧  SOL  LUNA  COR  ARCANA  FLOS  ASTRA  VEL</textPath>
+    </text>
+
+    <!-- orbiting dots -->
+    <g class="tiny">
+      <circle cx="512" cy="116" r="7"/>
+      <circle cx="792" cy="232" r="5"/>
+      <circle cx="908" cy="512" r="7"/>
+      <circle cx="792" cy="792" r="5"/>
+      <circle cx="512" cy="908" r="7"/>
+      <circle cx="232" cy="792" r="5"/>
+      <circle cx="116" cy="512" r="7"/>
+      <circle cx="232" cy="232" r="5"/>
+      <circle cx="512" cy="420" r="5"/>
+      <circle cx="512" cy="604" r="5"/>
+      <circle cx="420" cy="512" r="5"/>
+      <circle cx="604" cy="512" r="5"/>
+    </g>
+  </g>
+</svg>

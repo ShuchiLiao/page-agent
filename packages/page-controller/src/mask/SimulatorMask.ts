@@ -37,9 +37,9 @@ export class SimulatorMask extends EventTarget {
 		for (const eventName of BLOCKED_EVENTS) {
 			this.wrapper.addEventListener(
 				eventName,
-				(e) => {
-					e.stopPropagation()
-					e.preventDefault()
+				(event) => {
+					event.stopPropagation()
+					event.preventDefault()
 				},
 				{ passive: false }
 			)
@@ -82,35 +82,55 @@ export class SimulatorMask extends EventTarget {
 		const backdrop = document.createElement('div')
 		backdrop.className = styles.backdrop
 
+		const aurora = document.createElement('div')
+		aurora.className = styles.aurora
+
+		const starField = document.createElement('div')
+		starField.className = styles.starField
+
+		const magicStage = document.createElement('div')
+		magicStage.className = styles.magicStage
+
+		const circleBack = document.createElement('div')
+		circleBack.className = `${styles.magicCircle} ${styles.magicCircleBack}`
+
+		const circleFront = document.createElement('div')
+		circleFront.className = `${styles.magicCircle} ${styles.magicCircleFront}`
+
 		const statusBadge = document.createElement('div')
 		statusBadge.className = styles.statusBadge
 		statusBadge.innerHTML = `
-      <span class="${styles.statusIcon}">✦</span>
-      <span class="${styles.statusText}">Page Agent is working</span>
+      <span class="${styles.statusOrb}"></span>
+      <span class="${styles.statusText}">魔法执行中</span>
     `
 
+		magicStage.appendChild(circleBack)
+		magicStage.appendChild(circleFront)
+
 		this.wrapper.appendChild(backdrop)
+		this.wrapper.appendChild(aurora)
+		this.wrapper.appendChild(starField)
+		this.wrapper.appendChild(magicStage)
 		this.wrapper.appendChild(statusBadge)
 	}
 
 	#createCursor() {
 		this.#cursor.className = cursorStyles.cursor
 
-		const trail = document.createElement('div')
-		trail.className = cursorStyles.trail
+		const circle = document.createElement('div')
+		circle.className = cursorStyles.cursorCircle
 
-		const mascot = document.createElement('div')
-		mascot.className = cursorStyles.mascot
+		const girl = document.createElement('div')
+		girl.className = cursorStyles.magicGirl
 
-		const face = document.createElement('div')
-		face.className = cursorStyles.face
-		face.textContent = '魔'
+		const wandGlow = document.createElement('div')
+		wandGlow.className = cursorStyles.wandGlow
 
-		const hair = document.createElement('div')
-		hair.className = cursorStyles.hair
+		const castingTrail = document.createElement('div')
+		castingTrail.className = cursorStyles.castingTrail
 
-		const wand = document.createElement('div')
-		wand.className = cursorStyles.wand
+		const clickBurst = document.createElement('div')
+		clickBurst.className = cursorStyles.clickBurst
 
 		const sparkA = document.createElement('div')
 		sparkA.className = `${cursorStyles.spark} ${cursorStyles.sparkA}`
@@ -121,12 +141,11 @@ export class SimulatorMask extends EventTarget {
 		const sparkC = document.createElement('div')
 		sparkC.className = `${cursorStyles.spark} ${cursorStyles.sparkC}`
 
-		mascot.appendChild(hair)
-		mascot.appendChild(face)
-
-		this.#cursor.appendChild(trail)
-		this.#cursor.appendChild(mascot)
-		this.#cursor.appendChild(wand)
+		this.#cursor.appendChild(castingTrail)
+		this.#cursor.appendChild(circle)
+		this.#cursor.appendChild(girl)
+		this.#cursor.appendChild(wandGlow)
+		this.#cursor.appendChild(clickBurst)
 		this.#cursor.appendChild(sparkA)
 		this.#cursor.appendChild(sparkB)
 		this.#cursor.appendChild(sparkC)
@@ -158,6 +177,7 @@ export class SimulatorMask extends EventTarget {
 
 	setCursorPosition(x: number, y: number) {
 		if (this.#disposed) return
+
 		this.#targetCursorX = x
 		this.#targetCursorY = y
 	}
@@ -166,10 +186,7 @@ export class SimulatorMask extends EventTarget {
 		if (this.#disposed) return
 
 		this.#cursor.classList.remove(cursorStyles.clicking)
-
-		// Force reflow to restart animation.
 		void this.#cursor.offsetHeight
-
 		this.#cursor.classList.add(cursorStyles.clicking)
 	}
 

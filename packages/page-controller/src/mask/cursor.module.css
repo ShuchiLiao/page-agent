@@ -1,261 +1,352 @@
 .cursor {
 	position: absolute;
-	width: 96px;
-	height: 96px;
+	width: 184px;
+	height: 184px;
 	pointer-events: none;
 	z-index: 10000;
-	transform: translate(-26px, -72px);
-	filter: drop-shadow(0 12px 18px rgba(38, 28, 70, 0.22));
+	transform: translate(-56px, -142px);
+	will-change: left, top;
+	filter: drop-shadow(0 16px 22px rgba(25, 18, 52, 0.24))
+		drop-shadow(0 0 18px rgba(196, 116, 255, 0.22));
+	--wand-x: 130px;
+	--wand-y: 42px;
 }
 
-.trail {
+.cursorCircle {
 	position: absolute;
-	left: 16px;
-	top: 54px;
-	width: 52px;
-	height: 20px;
+	left: 34px;
+	top: 28px;
+	width: 112px;
+	height: 112px;
+	background-image: url('./assets/magic-circle.svg');
+	background-repeat: no-repeat;
+	background-position: center;
+	background-size: contain;
+	opacity: 0.62;
+	mix-blend-mode: screen;
+	filter: drop-shadow(0 0 8px rgba(196, 116, 255, 0.5))
+		drop-shadow(0 0 18px rgba(98, 207, 255, 0.38));
+	animation: cursor-circle-spin 5.4s linear infinite;
+}
+
+.magicGirl {
+	position: absolute;
+	left: 24px;
+	top: 8px;
+	width: 132px;
+	height: 150px;
+	background-image: url('./assets/magic-girl.png');
+	background-repeat: no-repeat;
+	background-position: center bottom;
+	background-size: contain;
+	transform-origin: 54% 72%;
+	animation: girl-float 1.45s ease-in-out infinite;
+}
+
+.castingTrail {
+	position: absolute;
+	left: 14px;
+	top: 76px;
+	width: 114px;
+	height: 34px;
 	border-radius: 999px;
-	background: linear-gradient(90deg, rgba(255, 198, 246, 0), rgba(255, 198, 246, 0.7));
-	transform: rotate(-24deg);
-	opacity: 0.78;
-	filter: blur(1px);
-}
-
-.mascot {
-	position: absolute;
-	left: 18px;
-	top: 24px;
-	width: 46px;
-	height: 46px;
-	border-radius: 50%;
 	background:
-		radial-gradient(circle at 35% 30%, #fff 0 8px, transparent 9px),
-		linear-gradient(145deg, #ffd8f3, #bca7ff 58%, #7fc9ff);
-	border: 2px solid rgba(255, 255, 255, 0.92);
-	box-shadow:
-		inset 0 -8px 14px rgba(80, 63, 141, 0.16),
-		0 8px 18px rgba(80, 63, 141, 0.24);
-	animation: mascot-float 1.6s ease-in-out infinite;
+		radial-gradient(circle at 78% 50%, rgba(255, 239, 174, 0.8), transparent 18%),
+		linear-gradient(90deg, transparent, rgba(98, 207, 255, 0.24), rgba(196, 116, 255, 0.55));
+	filter: blur(2px);
+	opacity: 0.72;
+	transform: rotate(-23deg);
+	transform-origin: right center;
+	animation: trail-breath 1.2s ease-in-out infinite;
 }
 
-.hair {
+.wandGlow {
 	position: absolute;
-	left: 4px;
-	top: 0;
-	width: 38px;
+	left: var(--wand-x);
+	top: var(--wand-y);
+	width: 18px;
 	height: 18px;
-	border-radius: 999px 999px 14px 14px;
-	background: linear-gradient(135deg, #5d4ee8, #c86cff);
-	transform: rotate(-8deg);
+	border-radius: 50%;
+	transform: translate(-50%, -50%);
+	background: radial-gradient(
+		circle,
+		#fffbe6 0 16%,
+		#ffe78e 28%,
+		rgba(196, 116, 255, 0.7) 52%,
+		transparent 72%
+	);
+	box-shadow:
+		0 0 10px rgba(255, 244, 190, 0.98),
+		0 0 24px rgba(196, 116, 255, 0.72),
+		0 0 42px rgba(98, 207, 255, 0.48);
+	animation: wand-glow-pulse 0.92s ease-in-out infinite;
 }
 
-.hair::before,
-.hair::after {
+.wandGlow::before,
+.wandGlow::after {
 	content: '';
 	position: absolute;
-	top: 10px;
-	width: 15px;
-	height: 20px;
-	border-radius: 999px;
-	background: linear-gradient(180deg, #7d5cff, #ff8bdc);
-}
-
-.hair::before {
-	left: -4px;
-	transform: rotate(28deg);
-}
-
-.hair::after {
-	right: -5px;
-	transform: rotate(-26deg);
-}
-
-.face {
-	position: absolute;
 	left: 50%;
-	top: 56%;
-	transform: translate(-50%, -50%);
-	color: #ffffff;
-	font-size: 18px;
-	font-weight: 800;
-	line-height: 1;
-	text-shadow: 0 2px 5px rgba(70, 46, 130, 0.32);
-	user-select: none;
-}
-
-.wand {
-	position: absolute;
-	left: 58px;
-	top: 18px;
-	width: 6px;
-	height: 52px;
+	top: 50%;
+	width: 54px;
+	height: 2px;
 	border-radius: 999px;
-	background: linear-gradient(180deg, #fff6a8, #ff8bdc 46%, #7fc9ff);
-	transform: rotate(-32deg);
-	transform-origin: 50% 82%;
-	box-shadow: 0 0 10px rgba(255, 182, 241, 0.8);
-	animation: wand-swing 1.15s ease-in-out infinite;
+	background: linear-gradient(90deg, transparent, rgba(255, 244, 190, 0.95), transparent);
+	transform-origin: center;
 }
 
-.wand::before {
-	content: '✦';
+.wandGlow::before {
+	transform: translate(-50%, -50%) rotate(0deg);
+}
+
+.wandGlow::after {
+	transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.clickBurst {
 	position: absolute;
-	left: 50%;
-	top: -19px;
-	transform: translateX(-50%);
-	color: #fff4a8;
-	font-size: 24px;
-	line-height: 1;
-	text-shadow:
-		0 0 8px rgba(255, 244, 168, 0.95),
-		0 0 18px rgba(255, 139, 220, 0.72);
+	left: var(--wand-x);
+	top: var(--wand-y);
+	width: 84px;
+	height: 84px;
+	transform: translate(-50%, -50%) scale(0.3);
+	border-radius: 50%;
+	border: 1px solid rgba(255, 240, 183, 0.9);
+	opacity: 0;
+	box-shadow:
+		0 0 18px rgba(255, 240, 183, 0.78),
+		inset 0 0 18px rgba(196, 116, 255, 0.42);
 }
 
 .spark {
 	position: absolute;
+	left: var(--wand-x);
+	top: var(--wand-y);
 	width: 9px;
 	height: 9px;
-	border-radius: 50%;
-	background: #fff4a8;
-	box-shadow:
-		0 0 8px rgba(255, 244, 168, 0.95),
-		0 0 18px rgba(255, 139, 220, 0.72);
+	transform: translate(-50%, -50%) scale(0.2);
 	opacity: 0;
+	border-radius: 50%;
+	background: #fff2a9;
+	box-shadow:
+		0 0 8px rgba(255, 242, 169, 0.95),
+		0 0 20px rgba(196, 116, 255, 0.76);
 }
 
-.sparkA {
-	left: 72px;
-	top: 3px;
+.spark::after {
+	content: '';
+	position: absolute;
+	inset: -5px;
+	background:
+		linear-gradient(90deg, transparent 42%, rgba(255, 255, 255, 0.95) 48% 52%, transparent 58%),
+		linear-gradient(0deg, transparent 42%, rgba(255, 255, 255, 0.95) 48% 52%, transparent 58%);
 }
 
-.sparkB {
-	left: 82px;
-	top: 24px;
-}
-
-.sparkC {
-	left: 64px;
-	top: 42px;
-}
-
-.cursor.clicking .mascot {
+.cursor.clicking .magicGirl {
 	animation:
-		mascot-float 1.6s ease-in-out infinite,
-		mascot-hop 300ms ease-out;
+		girl-float 1.45s ease-in-out infinite,
+		girl-cast 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.cursor.clicking .wand {
+.cursor.clicking .cursorCircle {
 	animation:
-		wand-swing 1.15s ease-in-out infinite,
-		wand-click 300ms ease-out;
+		cursor-circle-spin 5.4s linear infinite,
+		cursor-circle-cast 420ms ease-out;
+}
+
+.cursor.clicking .wandGlow {
+	animation:
+		wand-glow-pulse 0.92s ease-in-out infinite,
+		wand-cast 420ms ease-out;
+}
+
+.cursor.clicking .clickBurst {
+	animation: click-burst 520ms ease-out forwards;
 }
 
 .cursor.clicking .sparkA {
-	animation: sparkle-burst-a 420ms ease-out forwards;
+	animation: spark-a 560ms ease-out forwards;
 }
 
 .cursor.clicking .sparkB {
-	animation: sparkle-burst-b 420ms ease-out forwards;
+	animation: spark-b 560ms ease-out forwards;
 }
 
 .cursor.clicking .sparkC {
-	animation: sparkle-burst-c 420ms ease-out forwards;
+	animation: spark-c 560ms ease-out forwards;
 }
 
-@keyframes mascot-float {
+@keyframes girl-float {
 	0%,
 	100% {
-		transform: translateY(0);
+		transform: translate3d(0, 0, 0) rotate(-1deg);
 	}
 
 	50% {
-		transform: translateY(-4px);
+		transform: translate3d(0, -6px, 0) rotate(1deg);
 	}
 }
 
-@keyframes mascot-hop {
+@keyframes girl-cast {
 	0% {
-		transform: translateY(0) scale(1);
+		transform: translate3d(0, 0, 0) rotate(-1deg) scale(1);
 	}
 
-	50% {
-		transform: translateY(-7px) scale(1.06);
+	45% {
+		transform: translate3d(8px, -8px, 0) rotate(7deg) scale(1.04);
 	}
 
 	100% {
-		transform: translateY(0) scale(1);
+		transform: translate3d(0, 0, 0) rotate(-1deg) scale(1);
 	}
 }
 
-@keyframes wand-swing {
+@keyframes cursor-circle-spin {
+	from {
+		transform: rotate(0deg);
+	}
+
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@keyframes cursor-circle-cast {
+	0% {
+		opacity: 0.62;
+		transform: rotate(0deg) scale(1);
+	}
+
+	50% {
+		opacity: 0.95;
+		transform: rotate(28deg) scale(1.12);
+	}
+
+	100% {
+		opacity: 0.62;
+		transform: rotate(56deg) scale(1);
+	}
+}
+
+@keyframes trail-breath {
 	0%,
 	100% {
-		transform: rotate(-34deg);
+		opacity: 0.52;
+		transform: rotate(-23deg) scaleX(0.96);
 	}
 
 	50% {
-		transform: rotate(-20deg);
+		opacity: 0.8;
+		transform: rotate(-23deg) scaleX(1.08);
 	}
 }
 
-@keyframes wand-click {
-	0% {
-		transform: rotate(-34deg) scale(1);
+@keyframes wand-glow-pulse {
+	0%,
+	100% {
+		transform: translate(-50%, -50%) scale(0.9);
+		opacity: 0.78;
 	}
 
 	50% {
-		transform: rotate(-8deg) scale(1.08);
-	}
-
-	100% {
-		transform: rotate(-34deg) scale(1);
+		transform: translate(-50%, -50%) scale(1.18);
+		opacity: 1;
 	}
 }
 
-@keyframes sparkle-burst-a {
+@keyframes wand-cast {
 	0% {
-		opacity: 0;
-		transform: translate(0, 0) scale(0.4);
+		transform: translate(-50%, -50%) scale(1);
 	}
 
-	30% {
+	50% {
+		transform: translate(-50%, -50%) scale(1.95);
+	}
+
+	100% {
+		transform: translate(-50%, -50%) scale(1);
+	}
+}
+
+@keyframes click-burst {
+	0% {
+		opacity: 0;
+		transform: translate(-50%, -50%) scale(0.25) rotate(0deg);
+	}
+
+	28% {
 		opacity: 1;
 	}
 
 	100% {
 		opacity: 0;
-		transform: translate(20px, -18px) scale(1.5);
+		transform: translate(-50%, -50%) scale(1.28) rotate(70deg);
 	}
 }
 
-@keyframes sparkle-burst-b {
+@keyframes spark-a {
 	0% {
 		opacity: 0;
-		transform: translate(0, 0) scale(0.4);
+		transform: translate(-50%, -50%) scale(0.2);
 	}
 
-	30% {
+	26% {
 		opacity: 1;
 	}
 
 	100% {
 		opacity: 0;
-		transform: translate(28px, 6px) scale(1.45);
+		transform: translate(34px, -38px) scale(1.35);
 	}
 }
 
-@keyframes sparkle-burst-c {
+@keyframes spark-b {
 	0% {
 		opacity: 0;
-		transform: translate(0, 0) scale(0.4);
+		transform: translate(-50%, -50%) scale(0.2);
 	}
 
-	30% {
+	26% {
 		opacity: 1;
 	}
 
 	100% {
 		opacity: 0;
-		transform: translate(12px, 22px) scale(1.35);
+		transform: translate(48px, 4px) scale(1.2);
+	}
+}
+
+@keyframes spark-c {
+	0% {
+		opacity: 0;
+		transform: translate(-50%, -50%) scale(0.2);
+	}
+
+	26% {
+		opacity: 1;
+	}
+
+	100% {
+		opacity: 0;
+		transform: translate(12px, 42px) scale(1.15);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.cursorCircle,
+	.magicGirl,
+	.castingTrail,
+	.wandGlow {
+		animation: none;
+	}
+
+	.cursor.clicking .magicGirl,
+	.cursor.clicking .cursorCircle,
+	.cursor.clicking .wandGlow,
+	.cursor.clicking .clickBurst,
+	.cursor.clicking .sparkA,
+	.cursor.clicking .sparkB,
+	.cursor.clicking .sparkC {
+		animation: none;
 	}
 }
