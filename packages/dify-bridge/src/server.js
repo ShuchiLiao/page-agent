@@ -1,16 +1,40 @@
 import cors from 'cors'
+import dotenv from 'dotenv'
 import express from 'express'
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 import http from 'node:http'
+import path from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+
+dotenv.config({
+	path: fs.existsSync(path.join(__dirname, '../.env'))
+		? path.join(__dirname, '../.env')
+		: undefined,
+})
 
 const HOST = process.env.PAGE_AGENT_BRIDGE_HOST || '0.0.0.0'
 const PORT = Number(process.env.PAGE_AGENT_BRIDGE_PORT || 8787)
+const BRIDGE_TOKEN = process.env.PAGE_AGENT_BRIDGE_TOKEN || ''
+
+const LLM_BASE_URL = trimTrailingSlash(process.env.LLM_BASE_URL || '')
+const LLM_API_KEY = process.env.LLM_API_KEY || ''
+const LLM_MODEL_NAME = process.env.LLM_MODEL_NAME || ''
+const LLM_REQUEST_TIMEOUT_MS = Number(process.env.LLM_REQUEST_TIMEOUT_MS || 120000)
+
+const LLM_PROVIDER = (process.env.LLM_PROVIDER || 'openai').toLowerCase()
+const LLM_DISABLE_THINKING = (process.env.LLM_DISABLE_THINKING || 'false').toLowerCase() === 'true'
+const LLM_TOOL_CHOICE = process.env.LLM_TOOL_CHOICE || 'preserve'
 
 const app = express()
 
 app.use(cors())
-app.use(express.json({ limit: '1mb' }))
+app.use(express.json({ limit: '4mb' }))
 
 const server = http.createServer(app)
 const wss = new WebSocketServer({ server, path: '/ws' })
@@ -20,6 +44,10 @@ const pendingRequests = new Map()
 
 function nowIso() {
 	return new Date().toISOString()
+}
+
+function trimTrailingSlash(value) {
+	return value.replace(/\/+$/, '')
 }
 
 function isWsOpen(ws) {
@@ -35,8 +63,38 @@ function sendJson(ws, payload) {
 function normalizeError(error) {
 	if (!error) return 'Unknown error'
 	if (typeof error === 'string') return error
-	if (error.message) return error.message
-	return JSON.stringify(error)
+	if (error instanceof Error) return error.message
+
+	try {
+		return JSON.stringify(error)
+	} catch {
+		return String(error)
+	}
+}
+
+function extractBearerToken(req) {
+	const authHeader = req.headers.authorization || ''
+	const match = authHeader.match(/^Bearer\s+(.+)$/i)
+	return match?.[1] || ''
+}
+
+function requireBridgeToken(req, res, next) {
+	if (!BRIDGE_TOKEN) {
+		next()
+		return
+	}
+
+	const token = extractBearerToken(req)
+
+	if (token !== BRIDGE_TOKEN) {
+		res.status(401).json({
+			success: false,
+			error: 'Unauthorized bridge request',
+		})
+		return
+	}
+
+	next()
 }
 
 function waitForResult({ requestId, timeoutMs }) {
@@ -61,9 +119,125 @@ function waitForResult({ requestId, timeoutMs }) {
 	})
 }
 
+function assertLlmConfigured() {
+	if (!LLM_BASE_URL) {
+		throw new Error('LLM_BASE_URL is not configured')
+	}
+
+	if (!LLM_API_KEY) {
+		throw new Error('LLM_API_KEY is not configured')
+	}
+
+	if (!LLM_MODEL_NAME) {
+		throw new Error('LLM_MODEL_NAME is not configured')
+	}
+}
+
+function normalizeChatCompletionRequest(body) {
+	const requestBody = {
+		...body,
+		model: body?.model && body.model !== 'bridge-default' ? body.model : LLM_MODEL_NAME,
+	}
+
+	const providerIsDashScope = LLM_PROVIDER === 'dashscope' || LLM_BASE_URL.includes('dashscope')
+
+	if (providerIsDashScope) {
+		/**
+		 * DashScope/Qwen OpenAI-compatible tool calling currently accepts
+		 * tool_choice only as "auto" or "none".
+		 *
+		 * PageAgent may send:
+		 *   tool_choice: "required"
+		 * or:
+		 *   tool_choice: { type: "function", function: { name: "AgentOutput" } }
+		 *
+		 * That causes:
+		 *   InternalError.Algo.InvalidParameter
+		 */
+		if (
+			requestBody.tool_choice &&
+			requestBody.tool_choice !== 'auto' &&
+			requestBody.tool_choice !== 'none'
+		) {
+			requestBody.tool_choice = LLM_TOOL_CHOICE === 'none' ? 'none' : 'auto'
+		}
+
+		if (!requestBody.tool_choice && Array.isArray(requestBody.tools)) {
+			requestBody.tool_choice = LLM_TOOL_CHOICE === 'none' ? 'none' : 'auto'
+		}
+
+		/**
+		 * Raw HTTP request equivalent of OpenAI SDK extra_body:
+		 *   extra_body: { enable_thinking: false }
+		 */
+		if (LLM_DISABLE_THINKING) {
+			requestBody.enable_thinking = false
+		}
+	}
+
+	return requestBody
+}
+
+async function forwardChatCompletions(req, res) {
+	try {
+		assertLlmConfigured()
+
+		const upstreamURL = `${LLM_BASE_URL}/chat/completions`
+		const controller = new AbortController()
+		const timeout = setTimeout(() => {
+			controller.abort()
+		}, LLM_REQUEST_TIMEOUT_MS)
+
+		const requestBody = normalizeChatCompletionRequest(req.body)
+		// console.log('[bridge] llm proxy request:', {
+		//             provider: LLM_PROVIDER,
+		//             model: requestBody.model,
+		//             tool_choice: requestBody.tool_choice,
+		//             enable_thinking: requestBody.enable_thinking,
+		//             tools: Array.isArray(requestBody.tools) ? requestBody.tools.length : 0,
+		//             })
+
+		const upstreamResponse = await fetch(upstreamURL, {
+			method: 'POST',
+			headers: {
+				Authorization: `Bearer ${LLM_API_KEY}`,
+				'Content-Type': 'application/json',
+			},
+			body: JSON.stringify(requestBody),
+			signal: controller.signal,
+		})
+
+		clearTimeout(timeout)
+
+		const text = await upstreamResponse.text()
+		const contentType = upstreamResponse.headers.get('content-type') || 'application/json'
+
+		res.status(upstreamResponse.status)
+		res.setHeader('content-type', contentType)
+		res.send(text)
+	} catch (error) {
+		res.status(502).json({
+			error: {
+				message: normalizeError(error),
+				type: 'llm_proxy_error',
+			},
+		})
+	}
+}
+
 wss.on('connection', (ws, req) => {
 	const url = new URL(req.url, `http://${req.headers.host}`)
 	const sessionId = url.searchParams.get('session_id') || 'default'
+	const token = url.searchParams.get('token') || ''
+
+	if (BRIDGE_TOKEN && token !== BRIDGE_TOKEN) {
+		sendJson(ws, {
+			type: 'error',
+			error: 'Unauthorized websocket connection',
+		})
+		ws.close()
+		return
+	}
 
 	sessions.set(sessionId, {
 		sessionId,
@@ -85,8 +259,8 @@ wss.on('connection', (ws, req) => {
 
 		try {
 			message = JSON.parse(raw.toString())
-		} catch (error) {
-			console.warn('[bridge] invalid json from browser:', raw.toString())
+		} catch {
+			console.warn('[bridge] invalid json from browser')
 			return
 		}
 
@@ -122,7 +296,6 @@ wss.on('connection', (ws, req) => {
 
 		if (message.type === 'log') {
 			console.log(`[browser:${sessionId}]`, message.message)
-			return
 		}
 	})
 
@@ -137,7 +310,7 @@ wss.on('connection', (ws, req) => {
 	})
 
 	ws.on('error', (error) => {
-		console.warn(`[bridge] websocket error: session_id=${sessionId}`, error)
+		console.warn(`[bridge] websocket error: session_id=${sessionId}`, normalizeError(error))
 	})
 })
 
@@ -146,11 +319,25 @@ app.get('/health', (_req, res) => {
 		ok: true,
 		service: 'page-agent-dify-bridge',
 		sessions: sessions.size,
+		llm_proxy_configured: Boolean(LLM_BASE_URL && LLM_API_KEY && LLM_MODEL_NAME),
+		token_enabled: Boolean(BRIDGE_TOKEN),
 		time: nowIso(),
 	})
 })
 
-app.get('/api/page-agent/sessions', (_req, res) => {
+app.get('/api/llm/config', requireBridgeToken, (_req, res) => {
+	res.json({
+		success: true,
+		configured: Boolean(LLM_BASE_URL && LLM_API_KEY && LLM_MODEL_NAME),
+		model: LLM_MODEL_NAME || null,
+		base_url_configured: Boolean(LLM_BASE_URL),
+		api_key_configured: Boolean(LLM_API_KEY),
+	})
+})
+
+app.post('/v1/chat/completions', requireBridgeToken, forwardChatCompletions)
+
+app.get('/api/page-agent/sessions', requireBridgeToken, (_req, res) => {
 	res.json({
 		success: true,
 		sessions: Array.from(sessions.values()).map((session) => ({
@@ -162,7 +349,7 @@ app.get('/api/page-agent/sessions', (_req, res) => {
 	})
 })
 
-app.post('/api/page-agent/execute', async (req, res) => {
+app.post('/api/page-agent/execute', requireBridgeToken, async (req, res) => {
 	const {
 		session_id: sessionId = 'default',
 		instruction,
@@ -244,4 +431,6 @@ app.post('/api/page-agent/execute', async (req, res) => {
 server.listen(PORT, HOST, () => {
 	console.log(`[bridge] listening on http://${HOST}:${PORT}`)
 	console.log(`[bridge] websocket endpoint: ws://${HOST}:${PORT}/ws`)
+	console.log(`[bridge] llm proxy: ${LLM_BASE_URL ? 'configured' : 'not configured'}`)
+	console.log(`[bridge] token auth: ${BRIDGE_TOKEN ? 'enabled' : 'disabled'}`)
 })

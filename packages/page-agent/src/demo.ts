@@ -34,20 +34,31 @@ if (autoInit) {
 		let showPanel = true
 		let bridge = false
 		let bridgeURL = 'ws://127.0.0.1:8787/ws'
+		let bridgeToken = ''
 		let sessionId = 'default'
-
 		if (currentScriptURL) {
 			const url = currentScriptURL
-			const model = url.searchParams.get('model') || DEMO_MODEL
-			const baseURL = url.searchParams.get('baseURL') || DEMO_BASE_URL
-			const apiKey = url.searchParams.get('apiKey') || DEMO_API_KEY
-			const language = (url.searchParams.get('lang') as 'zh-CN' | 'en-US') || 'zh-CN'
 
 			bridge = url.searchParams.get('bridge') === 'true'
 			bridgeURL = url.searchParams.get('bridgeURL') || bridgeURL
+			bridgeToken = url.searchParams.get('bridgeToken') || bridgeToken
 			sessionId = url.searchParams.get('sessionId') || sessionId
 
+			const bridgeHttpURL = url.searchParams.get('bridgeHttpURL') || 'http://127.0.0.1:8787'
+
+			const llmProxy = url.searchParams.get('llmProxy') === 'true'
+
 			showPanel = ((url.searchParams.get('showPanel') as 'true' | 'false') || 'true') === 'true'
+
+			const model = url.searchParams.get('model') || (llmProxy ? 'bridge-default' : DEMO_MODEL)
+
+			const baseURL = llmProxy
+				? `${bridgeHttpURL.replace(/\/+$/, '')}/v1`
+				: url.searchParams.get('baseURL') || DEMO_BASE_URL
+
+			const apiKey = llmProxy ? bridgeToken || 'NA' : url.searchParams.get('apiKey') || DEMO_API_KEY
+
+			const language = (url.searchParams.get('lang') as 'zh-CN' | 'en-US') || 'zh-CN'
 
 			config = {
 				model,
@@ -80,6 +91,7 @@ if (autoInit) {
 				agent: window.pageAgent,
 				bridgeURL,
 				sessionId,
+				token: bridgeToken,
 			})
 
 			console.log(' page-agent.js connected to Dify bridge:', {

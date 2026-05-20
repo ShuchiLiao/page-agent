@@ -4,6 +4,7 @@ export interface DifyBridgeClientOptions {
 	agent: PageAgent
 	bridgeURL: string
 	sessionId: string
+	token?: string
 	reconnect?: boolean
 	reconnectDelayMs?: number
 }
@@ -25,9 +26,12 @@ function normalizeError(error: unknown) {
 	}
 }
 
-function buildBridgeURL(bridgeURL: string, sessionId: string) {
+function buildBridgeURL(bridgeURL: string, sessionId: string, token: string) {
 	const url = new URL(bridgeURL)
 	url.searchParams.set('session_id', sessionId)
+	if (token) {
+		url.searchParams.set('token', token)
+	}
 	return url.toString()
 }
 
@@ -38,7 +42,14 @@ function sendJson(ws: WebSocket | undefined, payload: unknown) {
 }
 
 export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeClient {
-	const { agent, bridgeURL, sessionId, reconnect = true, reconnectDelayMs = 1200 } = options
+	const {
+		agent,
+		bridgeURL,
+		sessionId,
+		token = '',
+		reconnect = true,
+		reconnectDelayMs = 1200,
+	} = options
 
 	let ws: WebSocket | undefined
 	let manuallyClosed = false
@@ -46,7 +57,7 @@ export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeC
 	let reconnectTimer: number | undefined
 
 	const connect = () => {
-		const url = buildBridgeURL(bridgeURL, sessionId)
+		const url = buildBridgeURL(bridgeURL, sessionId, token)
 
 		ws = new WebSocket(url)
 
