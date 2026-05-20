@@ -2,7 +2,13 @@
  * IIFE demo entry - auto-initializes with built-in demo API for testing
  */
 import { PageAgent, type PageAgentConfig } from './PageAgent'
+import { connectDifyBridge } from './difyBridgeClient'
 
+declare global {
+	interface Window {
+		pageAgentBridge?: ReturnType<typeof connectDifyBridge>
+	}
+}
 const currentScript = document.currentScript as HTMLScriptElement | null
 const currentScriptURL = currentScript?.src ? new URL(currentScript.src) : null
 const autoInit = currentScriptURL?.searchParams.get('autoInit') !== 'false'
@@ -26,6 +32,9 @@ if (autoInit) {
 	setTimeout(() => {
 		let config: PageAgentConfig
 		let showPanel = true
+		let bridge = false
+		let bridgeURL = 'ws://127.0.0.1:8787/ws'
+		let sessionId = 'default'
 
 		if (currentScriptURL) {
 			const url = currentScriptURL
@@ -33,6 +42,10 @@ if (autoInit) {
 			const baseURL = url.searchParams.get('baseURL') || DEMO_BASE_URL
 			const apiKey = url.searchParams.get('apiKey') || DEMO_API_KEY
 			const language = (url.searchParams.get('lang') as 'zh-CN' | 'en-US') || 'zh-CN'
+
+			bridge = url.searchParams.get('bridge') === 'true'
+			bridgeURL = url.searchParams.get('bridgeURL') || bridgeURL
+			sessionId = url.searchParams.get('sessionId') || sessionId
 
 			showPanel = ((url.searchParams.get('showPanel') as 'true' | 'false') || 'true') === 'true'
 
@@ -59,6 +72,20 @@ if (autoInit) {
 
 		if (showPanel) {
 			window.pageAgent.panel?.show()
+		}
+		if (bridge) {
+			window.pageAgentBridge?.disconnect()
+
+			window.pageAgentBridge = connectDifyBridge({
+				agent: window.pageAgent,
+				bridgeURL,
+				sessionId,
+			})
+
+			console.log(' page-agent.js connected to Dify bridge:', {
+				bridgeURL,
+				sessionId,
+			})
 		}
 
 		console.log(' page-agent.js initialized with config:', window.pageAgent.config)

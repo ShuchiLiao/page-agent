@@ -1,0 +1,170 @@
+import type { PageAgent } from './PageAgent'
+
+export interface DifyBridgeClientOptions {
+	agent: PageAgent
+	bridgeURL: string
+	sessionId: string
+	reconnect?: boolean
+	reconnectDelayMs?: number
+}
+
+export interface DifyBridgeClient {
+	disconnect: () => void
+	getSocket: () => WebSocket | undefined
+}
+
+function normalizeError(error: unknown) {
+	if (!error) return 'Unknown error'
+	if (error instanceof Error) return error.message
+	if (typeof error === 'string') return error
+
+	try {
+		return JSON.stringify(error)
+	} catch {
+		return 'Unable to serialize thrown error'
+	}
+}
+
+function buildBridgeURL(bridgeURL: string, sessionId: string) {
+	const url = new URL(bridgeURL)
+	url.searchParams.set('session_id', sessionId)
+	return url.toString()
+}
+
+function sendJson(ws: WebSocket | undefined, payload: unknown) {
+	if (!ws || ws.readyState !== WebSocket.OPEN) return false
+	ws.send(JSON.stringify(payload))
+	return true
+}
+
+export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeClient {
+	const { agent, bridgeURL, sessionId, reconnect = true, reconnectDelayMs = 1200 } = options
+
+	let ws: WebSocket | undefined
+	let manuallyClosed = false
+	let running = false
+	let reconnectTimer: number | undefined
+
+	const connect = () => {
+		const url = buildBridgeURL(bridgeURL, sessionId)
+
+		ws = new WebSocket(url)
+
+		ws.addEventListener('open', () => {
+			sendJson(ws, {
+				type: 'log',
+				session_id: sessionId,
+				message: `PageAgent connected to Dify bridge: ${url}`,
+			})
+
+			console.log('[PageAgent bridge] connected:', url)
+		})
+
+		ws.addEventListener('message', async (event) => {
+			let message: {
+				type?: string
+				request_id?: string
+				instruction?: string
+				timeout_seconds?: number
+				risk_level?: string
+			}
+
+			try {
+				message = JSON.parse(String(event.data))
+			} catch (error) {
+				console.warn('[PageAgent bridge] invalid message:', event.data)
+				return
+			}
+
+			if (message.type !== 'execute') return
+
+			const requestId = message.request_id
+			const instruction = message.instruction
+
+			if (!requestId) {
+				console.warn('[PageAgent bridge] missing request_id')
+				return
+			}
+
+			if (!instruction) {
+				sendJson(ws, {
+					type: 'error',
+					request_id: requestId,
+					error: 'Missing instruction',
+				})
+				return
+			}
+
+			if (running) {
+				sendJson(ws, {
+					type: 'result',
+					request_id: requestId,
+					result: {
+						success: false,
+						data: null,
+						error: 'PageAgent is already running another task',
+					},
+				})
+				return
+			}
+
+			running = true
+
+			try {
+				console.log('[PageAgent bridge] executing:', instruction)
+
+				const result = await agent.execute(instruction)
+
+				sendJson(ws, {
+					type: 'result',
+					request_id: requestId,
+					result,
+				})
+			} catch (error) {
+				sendJson(ws, {
+					type: 'result',
+					request_id: requestId,
+					result: {
+						success: false,
+						data: null,
+						error: normalizeError(error),
+					},
+				})
+			} finally {
+				running = false
+			}
+		})
+
+		ws.addEventListener('close', () => {
+			console.warn('[PageAgent bridge] disconnected')
+
+			if (!manuallyClosed && reconnect) {
+				reconnectTimer = window.setTimeout(connect, reconnectDelayMs)
+			}
+		})
+
+		ws.addEventListener('error', (error) => {
+			console.warn('[PageAgent bridge] websocket error:', error)
+		})
+	}
+
+	connect()
+
+	return {
+		disconnect() {
+			manuallyClosed = true
+
+			if (reconnectTimer) {
+				window.clearTimeout(reconnectTimer)
+			}
+
+			if (ws && ws.readyState === WebSocket.OPEN) {
+				ws.close()
+			}
+		},
+
+		getSocket() {
+			return ws
+		},
+	}
+}
