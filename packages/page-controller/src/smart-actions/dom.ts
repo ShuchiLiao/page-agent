@@ -127,3 +127,69 @@ export function clickAtCenter(element: HTMLElement) {
 	element.dispatchEvent(new MouseEvent('mouseup', mouseOptions))
 	element.click()
 }
+
+function isPageAgentOverlay(element: Element | null): element is HTMLElement {
+	if (!(element instanceof HTMLElement)) return false
+
+	const marker = `${element.id} ${element.getAttribute('class') ?? ''}`.toLowerCase()
+
+	return marker.includes('page-agent') || marker.includes('runtime_simulator')
+}
+
+export function elementFromPointSafe(x: number, y: number): Element | null {
+	const first = document.elementFromPoint(x, y)
+
+	if (!isPageAgentOverlay(first)) {
+		return first
+	}
+
+	const overlay = first
+	const oldPointerEvents = overlay.style.pointerEvents
+	overlay.style.pointerEvents = 'none'
+
+	try {
+		return document.elementFromPoint(x, y)
+	} finally {
+		overlay.style.pointerEvents = oldPointerEvents
+	}
+}
+
+export function clickAtPoint(clientX: number, clientY: number) {
+	const target = elementFromPointSafe(clientX, clientY)
+
+	if (!(target instanceof Element)) {
+		throw new Error(`No clickable element at point (${clientX}, ${clientY})`)
+	}
+
+	const pointerOptions: PointerEventInit = {
+		bubbles: true,
+		cancelable: true,
+		clientX,
+		clientY,
+		pointerType: 'mouse',
+	}
+
+	const mouseOptions: MouseEventInit = {
+		bubbles: true,
+		cancelable: true,
+		clientX,
+		clientY,
+		button: 0,
+	}
+
+	target.dispatchEvent(new PointerEvent('pointerover', pointerOptions))
+	target.dispatchEvent(new MouseEvent('mouseover', mouseOptions))
+	target.dispatchEvent(new PointerEvent('pointerdown', pointerOptions))
+	target.dispatchEvent(new MouseEvent('mousedown', mouseOptions))
+
+	if (target instanceof HTMLElement) {
+		target.focus({ preventScroll: true })
+	}
+
+	target.dispatchEvent(new PointerEvent('pointerup', pointerOptions))
+	target.dispatchEvent(new MouseEvent('mouseup', mouseOptions))
+	target.dispatchEvent(new MouseEvent('click', mouseOptions))
+
+	const clickable = target as Element & { click?: () => void }
+	clickable.click?.()
+}

@@ -1,5 +1,6 @@
 import {
 	clickAtCenter,
+	elementFromPointSafe,
 	getPopupRoots,
 	includesText,
 	isHTMLElement,
@@ -45,26 +46,17 @@ const ARROW_SELECTORS = [
 
 const TREE_NODE_SELECTORS = [
 	'.el-tree-node',
+	'.el-tree-node__content',
 	'.ant-tree-treenode',
 	'.ant-select-tree-treenode',
 	'.arco-tree-node',
 	'.ivu-tree-children li',
+	'.n-tree-node',
+	'.n-tree-node-content',
+	'.rc-tree-treenode',
 	'[role="treeitem"]',
 	'[role="option"]',
 	'li',
-].join(',')
-
-const TREE_EXPANDER_SELECTORS = [
-	'.el-tree-node__expand-icon',
-	'.ant-tree-switcher',
-	'.ant-select-tree-switcher',
-	'.arco-tree-node-switcher',
-	'.ivu-tree-arrow',
-	'[aria-label*="expand" i]',
-	'[class*="switcher"]',
-	'[class*="expand"]',
-	'[class*="arrow"]',
-	'[class*="caret"]',
 ].join(',')
 
 const CHECKBOX_SELECTORS = [
@@ -92,6 +84,33 @@ const TEXT_CANDIDATE_SELECTORS = [
 	'div',
 ].join(',')
 
+const TREE_DEBUG_QUERY_PARAM = 'pageAgentTreeDebug'
+const TREE_DEBUG_STORAGE_KEY = 'PAGE_AGENT_TREE_DEBUG'
+
+function isTreeDebugEnabled() {
+	try {
+		const params = new URLSearchParams(window.location.search)
+
+		return (
+			params.get(TREE_DEBUG_QUERY_PARAM) === 'true' ||
+			window.localStorage.getItem(TREE_DEBUG_STORAGE_KEY) === 'true'
+		)
+	} catch {
+		return false
+	}
+}
+
+function treeDebugLog(message: string, payload?: unknown) {
+	if (!isTreeDebugEnabled()) return
+
+	if (payload === undefined) {
+		console.log(message)
+		return
+	}
+
+	console.log(message, payload)
+}
+
 function escapeCss(value: string) {
 	return CSS.escape(value)
 }
@@ -101,17 +120,56 @@ function getElementArea(element: Element) {
 	return rect.width * rect.height
 }
 
+function uniqueElements(elements: HTMLElement[]) {
+	return Array.from(new Set(elements))
+}
+
 function getSearchRoots() {
 	const popupRoots = getPopupRoots()
 
-	// 如果没有识别到 popup root，退回到 body。
-	// 你们当前页面就是这种情况：PageAgent 能看到 span[65]/[69]/[71]，
-	// 但我们的 popup selector 没命中实际容器。
-	if (popupRoots.length === 0) {
-		return [document.body]
-	}
+	const extraRoots = queryVisibleAll(
+		[
+			'.el-popper',
+			'.el-select-dropdown',
+			'.el-tree-select__popper',
+			'.el-tree',
+			'.ant-select-dropdown',
+			'.ant-tree',
+			'.n-base-select-menu',
+			'.n-tree',
+			'.rc-tree',
+			'[class*="popper"]',
+			'[class*="dropdown"]',
+			'[class*="tree"]',
+			'[role="tree"]',
+			'[role="listbox"]',
+			'[role="menu"]',
+		].join(',')
+	)
 
-	return popupRoots
+	const floatingRoots = Array.from(document.body.children).filter((element) => {
+		if (!(element instanceof HTMLElement)) return false
+		if (!isVisible(element)) return false
+
+		const style = window.getComputedStyle(element)
+		const zIndex = Number(style.zIndex)
+		const rect = element.getBoundingClientRect()
+
+		return (
+			['absolute', 'fixed'].includes(style.position) &&
+			rect.width > 40 &&
+			rect.height > 20 &&
+			(!Number.isNaN(zIndex) ? zIndex >= 10 : true)
+		)
+	}) as HTMLElement[]
+
+	const roots = uniqueElements([
+		...(popupRoots as HTMLElement[]),
+		...(extraRoots as HTMLElement[]),
+		...floatingRoots,
+	])
+
+	return roots.length > 0 ? roots : [document.body]
 }
 
 function findBestVisibleTextElement(text: string) {
@@ -161,7 +219,16 @@ function findClickableNodeFromTextElement(textElement: HTMLElement) {
 	const node =
 		textElement.closest(TREE_NODE_SELECTORS) ||
 		textElement.closest(
-			'[class*="tree-node"], [class*="treenode"], [class*="option"], [class*="item"], li, [role="treeitem"], [role="option"]'
+			[
+				'[class*="tree-node"]',
+				'[class*="treenode"]',
+				'[class*="node-content"]',
+				'[class*="option"]',
+				'[class*="item"]',
+				'[role="treeitem"]',
+				'[role="option"]',
+				'li',
+			].join(',')
 		)
 
 	if (node instanceof HTMLElement && isVisible(node)) {
@@ -280,31 +347,273 @@ export async function openCustomDropdown(options: {
 	return `✅ Opened custom dropdown: ${textOf(control) || options.label || options.placeholder || options.text || 'unknown'}`
 }
 
+function getVisibleAntTreeDropdowns() {
+	return queryVisibleAll(
+		['.ant-select-dropdown:not(.ant-select-dropdown-hidden)', '.ant-select-tree', '.ant-tree'].join(
+			','
+		)
+	).filter((element): element is HTMLElement => element instanceof HTMLElement)
+}
+
+function getTreeTextSignature() {
+	return getVisibleAntTreeDropdowns()
+		.flatMap((root) => Array.from(root.querySelectorAll('.ant-select-tree-title, .ant-tree-title')))
+		.filter(
+			(element): element is HTMLElement => element instanceof HTMLElement && isVisible(element)
+		)
+		.map((element) => normalizeText(textOf(element)))
+		.filter(Boolean)
+		.join('|')
+}
+
+function findAntTreeNodeByExactTitle(text: string): {
+	node: HTMLElement
+	title: HTMLElement
+	switcher: HTMLElement
+} | null {
+	const target = normalizeText(text)
+	const roots = getVisibleAntTreeDropdowns()
+
+	for (const root of roots) {
+		const titles = Array.from(root.querySelectorAll('.ant-select-tree-title, .ant-tree-title'))
+
+		for (const titleElement of titles) {
+			if (!(titleElement instanceof HTMLElement)) continue
+			if (!isVisible(titleElement)) continue
+
+			const titleText = normalizeText(textOf(titleElement))
+			if (titleText !== target) continue
+
+			const node = titleElement.closest('.ant-select-tree-treenode, .ant-tree-treenode')
+
+			if (!(node instanceof HTMLElement)) continue
+			if (!isVisible(node)) continue
+
+			const switcher = Array.from(node.children).find((child) => {
+				if (!(child instanceof HTMLElement)) return false
+
+				const className = child.getAttribute('class') ?? ''
+
+				return (
+					(className.includes('ant-select-tree-switcher') ||
+						className.includes('ant-tree-switcher')) &&
+					!className.includes('noop') &&
+					isVisible(child)
+				)
+			})
+
+			if (!(switcher instanceof HTMLElement)) {
+				throw new Error(`Tree node found but direct switcher not found: ${text}`)
+			}
+
+			return {
+				node,
+				title: titleElement,
+				switcher,
+			}
+		}
+	}
+
+	return null
+}
+
+function isAntSwitcherClosed(switcher: HTMLElement) {
+	const className = switcher.getAttribute('class') ?? ''
+
+	if (className.includes('switcher_open')) return false
+	if (className.includes('switcher_close')) return true
+
+	const node = switcher.closest('.ant-select-tree-treenode, .ant-tree-treenode')
+
+	if (node instanceof HTMLElement) {
+		return node.getAttribute('aria-expanded') !== 'true'
+	}
+
+	return true
+}
+
+function getVisibleCollapsedAntSwitchers(tried: Set<HTMLElement>) {
+	const roots = getVisibleAntTreeDropdowns()
+	const switchers: HTMLElement[] = []
+
+	for (const root of roots) {
+		const nodes = Array.from(root.querySelectorAll('.ant-select-tree-treenode, .ant-tree-treenode'))
+
+		for (const node of nodes) {
+			if (!(node instanceof HTMLElement)) continue
+			if (!isVisible(node)) continue
+
+			const switcher = Array.from(node.children).find((child) => {
+				if (!(child instanceof HTMLElement)) return false
+
+				const className = child.getAttribute('class') ?? ''
+
+				return (
+					(className.includes('ant-select-tree-switcher') ||
+						className.includes('ant-tree-switcher')) &&
+					!className.includes('noop') &&
+					isVisible(child)
+				)
+			})
+
+			if (!(switcher instanceof HTMLElement)) continue
+			if (tried.has(switcher)) continue
+			if (!isAntSwitcherClosed(switcher)) continue
+
+			switchers.push(switcher)
+		}
+	}
+
+	return switchers.sort((a, b) => {
+		const ar = a.getBoundingClientRect()
+		const br = b.getBoundingClientRect()
+
+		if (ar.top !== br.top) return ar.top - br.top
+		return ar.left - br.left
+	})
+}
+
+function drawClickDot(x: number, y: number, label: string) {
+	if (!isTreeDebugEnabled()) return
+	const dot = document.createElement('div')
+
+	dot.textContent = ''
+	dot.title = label
+	dot.style.position = 'fixed'
+	dot.style.left = `${x - 6}px`
+	dot.style.top = `${y - 6}px`
+	dot.style.width = '12px'
+	dot.style.height = '12px'
+	dot.style.borderRadius = '999px'
+	dot.style.background = 'red'
+	dot.style.boxShadow = '0 0 0 4px rgba(255,0,0,0.25)'
+	dot.style.zIndex = '2147483647'
+	dot.style.pointerEvents = 'none'
+
+	document.body.appendChild(dot)
+
+	window.setTimeout(() => {
+		dot.remove()
+	}, 1500)
+}
+
+function dispatchMouseSequence(target: Element, x: number, y: number) {
+	const pointerOptions: PointerEventInit = {
+		bubbles: true,
+		cancelable: true,
+		clientX: x,
+		clientY: y,
+		pointerType: 'mouse',
+		button: 0,
+	}
+
+	const mouseOptions: MouseEventInit = {
+		bubbles: true,
+		cancelable: true,
+		clientX: x,
+		clientY: y,
+		button: 0,
+	}
+
+	target.dispatchEvent(new PointerEvent('pointerover', pointerOptions))
+	target.dispatchEvent(new MouseEvent('mouseover', mouseOptions))
+	target.dispatchEvent(new PointerEvent('pointerenter', pointerOptions))
+	target.dispatchEvent(new MouseEvent('mouseenter', mouseOptions))
+	target.dispatchEvent(new PointerEvent('pointerdown', pointerOptions))
+	target.dispatchEvent(new MouseEvent('mousedown', mouseOptions))
+	target.dispatchEvent(new PointerEvent('pointerup', pointerOptions))
+	target.dispatchEvent(new MouseEvent('mouseup', mouseOptions))
+	target.dispatchEvent(new MouseEvent('click', mouseOptions))
+
+	const clickable = target as Element & { click?: () => void }
+	clickable.click?.()
+}
+
+function clickAntSwitcher(switcher: HTMLElement, label: string) {
+	switcher.scrollIntoView({ block: 'center', inline: 'nearest' })
+
+	const rect = switcher.getBoundingClientRect()
+
+	if (rect.width <= 0 || rect.height <= 0) {
+		throw new Error(`Switcher has invalid rect: ${label}`)
+	}
+
+	const x = rect.left + rect.width / 2
+	const y = rect.top + rect.height / 2
+
+	drawClickDot(x, y, label)
+
+	const pointTarget = elementFromPointSafe(x, y)
+
+	treeDebugLog('[PageAgent tree] click Ant switcher', {
+		label,
+		x,
+		y,
+		switcherClass: switcher.getAttribute('class'),
+		pointTarget,
+		pointTargetClass: pointTarget instanceof Element ? pointTarget.getAttribute('class') : null,
+	})
+
+	if (pointTarget instanceof Element) {
+		dispatchMouseSequence(pointTarget, x, y)
+	}
+
+	if (pointTarget !== switcher) {
+		dispatchMouseSequence(switcher, x, y)
+	}
+}
+
+async function expandOneVisibleCollapsedAntNode(tried: Set<HTMLElement>) {
+	const switchers = getVisibleCollapsedAntSwitchers(tried)
+
+	if (switchers.length === 0) return false
+
+	const switcher = switchers[0]
+	tried.add(switcher)
+
+	clickAntSwitcher(switcher, 'auto-expand-visible-switcher')
+	await wait(700)
+
+	return true
+}
+
 export async function expandTreeNode(text: string) {
-	const found = findPopupNodeByText(text)
+	let found = findAntTreeNodeByExactTitle(text)
+	const triedAutoSwitchers = new Set<HTMLElement>()
+
+	// 如果目标节点当前不可见，就先点击当前可见的折叠箭头，让树展开一层。
+	for (let i = 0; !found && i < 8; i += 1) {
+		const expanded = await expandOneVisibleCollapsedAntNode(triedAutoSwitchers)
+
+		if (!expanded) break
+
+		found = findAntTreeNodeByExactTitle(text)
+	}
 
 	if (!found) {
-		throw new Error(`Tree node not found: ${text}`)
+		throw new Error(`Ant tree node not found after expanding visible switchers: ${text}`)
 	}
 
-	const { node, textElement } = found
+	const before = getTreeTextSignature()
+	const expandedBefore = found.node.getAttribute('aria-expanded')
 
-	const expander = node.querySelector(TREE_EXPANDER_SELECTORS)
-
-	if (expander instanceof HTMLElement && isVisible(expander)) {
-		clickAtCenter(expander)
-		await wait(300)
-		return `✅ Expanded tree node by expander: ${text}`
+	if (expandedBefore === 'true') {
+		return `✅ Ant tree node already expanded: ${text}`
 	}
 
-	// 关键：如果文本已经可见，但找不到左侧三角，不要返回失败。
-	// 很多业务树节点在已展开状态下没有可点击 expander，或者 expander class 不是通用 selector。
-	// 返回 success 可以防止模型卡在反复展开同一个节点。
-	if (textElement && isVisible(textElement)) {
-		return `✅ Tree node is visible and no expander was found; treat as already expanded: ${text}`
+	clickAntSwitcher(found.switcher, text)
+	await wait(700)
+
+	const after = getTreeTextSignature()
+	const expandedAfter = found.node.getAttribute('aria-expanded')
+
+	if (expandedAfter === 'true' || after !== before) {
+		return `✅ Expanded Ant tree node by switcher: ${text}`
 	}
 
-	throw new Error(`Tree node found but not expandable: ${text}`)
+	throw new Error(
+		`Clicked Ant tree switcher but no expansion was detected: ${text}. Check the red dot position and console log [PageAgent tree].`
+	)
 }
 
 export async function selectTreeOption(options: { text: string; multiple?: boolean }) {

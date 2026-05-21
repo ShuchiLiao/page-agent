@@ -22,6 +22,7 @@ import type {
 	MacroToolResult,
 } from './types'
 import { assert, fetchLlmsTxt, normalizeResponse, uid, waitFor } from './utils'
+import { FailureGuard } from './utils/failureGuard'
 
 export { tool, type PageAgentTool } from './tools'
 export type * from './types'
@@ -83,6 +84,11 @@ export class PageAgentCore extends EventTarget {
 	#llm: LLM
 	#abortController = new AbortController()
 	#observations: string[] = []
+
+	#failureGuard = new FailureGuard({
+		maxSameFailedAction: 3,
+		maxNoProgressSteps: 5,
+	})
 
 	/** internal states during a single task execution */
 	#states = {
@@ -226,7 +232,7 @@ export class PageAgentCore extends EventTarget {
 
 		// Reset internal states
 		this.#states = { totalWaitTime: 0, lastURL: '', browserState: null }
-
+		this.#failureGuard.reset()
 		let step = 0
 
 		while (true) {
@@ -242,6 +248,31 @@ export class PageAgentCore extends EventTarget {
 				this.#states.browserState = await this.pageController.getBrowserState()
 				await this.#handleObservations(step)
 
+				const stopReasonByNoProgress = this.#failureGuard.onObservation(
+					this.#states.browserState,
+					step
+				)
+
+				if (stopReasonByNoProgress) {
+					console.groupEnd()
+
+					this.history.push({
+						type: 'error',
+						message: stopReasonByNoProgress,
+					})
+
+					this.#emitHistoryChange()
+					this.#onDone(false)
+
+					const result: ExecutionResult = {
+						success: false,
+						data: stopReasonByNoProgress,
+						history: this.history,
+					}
+
+					await onAfterTask?.(this, result)
+					return result
+				}
 				// assemble prompts
 
 				const messages = [
@@ -290,6 +321,32 @@ export class PageAgentCore extends EventTarget {
 				this.#emitHistoryChange()
 
 				//
+				const stopReasonByRepeatedFailure = this.#failureGuard.onAction(
+					actionName,
+					action.input,
+					action.output
+				)
+
+				if (stopReasonByRepeatedFailure) {
+					console.groupEnd()
+
+					this.history.push({
+						type: 'error',
+						message: stopReasonByRepeatedFailure,
+					})
+
+					this.#emitHistoryChange()
+					this.#onDone(false)
+
+					const result: ExecutionResult = {
+						success: false,
+						data: stopReasonByRepeatedFailure,
+						history: this.history,
+					}
+
+					await onAfterTask?.(this, result)
+					return result
+				}
 
 				await onAfterStep?.(this, this.history)
 

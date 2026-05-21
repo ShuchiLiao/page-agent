@@ -55,6 +55,8 @@ export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeC
 	let manuallyClosed = false
 	let running = false
 	let reconnectTimer: number | undefined
+	let activeRequestId: string | null = null
+	const cancelledRequestIds = new Set<string>()
 
 	const connect = () => {
 		const url = buildBridgeURL(bridgeURL, sessionId, token)
@@ -78,12 +80,22 @@ export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeC
 				instruction?: string
 				timeout_seconds?: number
 				risk_level?: string
+				reason?: string
 			}
 
 			try {
 				message = JSON.parse(String(event.data))
 			} catch (error) {
 				console.warn('[PageAgent bridge] invalid message:', event.data)
+				return
+			}
+
+			if (message.type === 'cancel') {
+				if (!message.request_id || message.request_id === activeRequestId) {
+					cancelledRequestIds.add(message.request_id || activeRequestId || '')
+					console.warn('[PageAgent bridge] cancel current task:', message.reason || '')
+					agent.stop()
+				}
 				return
 			}
 
@@ -120,29 +132,44 @@ export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeC
 			}
 
 			running = true
+			activeRequestId = requestId
 
 			try {
 				console.log('[PageAgent bridge] executing:', instruction)
-
 				const result = await agent.execute(instruction)
 
-				sendJson(ws, {
-					type: 'result',
-					request_id: requestId,
-					result,
-				})
+				if (!cancelledRequestIds.has(requestId)) {
+					sendJson(ws, {
+						type: 'result',
+						request_id: requestId,
+						result,
+					})
+				} else {
+					console.warn(
+						'[PageAgent bridge] task result ignored because request was cancelled:',
+						requestId
+					)
+				}
 			} catch (error) {
-				sendJson(ws, {
-					type: 'result',
-					request_id: requestId,
-					result: {
-						success: false,
-						data: null,
-						error: normalizeError(error),
-					},
-				})
+				if (!cancelledRequestIds.has(requestId)) {
+					sendJson(ws, {
+						type: 'result',
+						request_id: requestId,
+						result: {
+							success: false,
+							data: null,
+							error: normalizeError(error),
+						},
+					})
+				}
 			} finally {
 				running = false
+
+				if (activeRequestId === requestId) {
+					activeRequestId = null
+				}
+
+				cancelledRequestIds.delete(requestId)
 			}
 		})
 

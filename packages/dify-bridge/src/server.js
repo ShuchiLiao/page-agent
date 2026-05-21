@@ -419,9 +419,20 @@ app.post('/api/page-agent/execute', requireBridgeToken, async (req, res) => {
 
 		res.json(response)
 	} catch (error) {
+		const errorText = normalizeError(error)
+
+		// 关键：HTTP 请求超时后，也要通知浏览器端停止当前 PageAgent 任务。
+		sendJson(session.ws, {
+			type: 'cancel',
+			request_id: requestId,
+			session_id: sessionId,
+			reason: errorText,
+			created_at: nowIso(),
+		})
+
 		res.status(504).json({
 			success: false,
-			error: normalizeError(error),
+			error: errorText,
 			request_id: requestId,
 			session_id: sessionId,
 		})
