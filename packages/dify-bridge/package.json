@@ -5,7 +5,9 @@
   "type": "module",
   "description": "Local HTTP/WebSocket bridge for Dify and PageAgent",
   "scripts": {
-    "dev": "node src/server.js"
+    "dev": "node src/server.js",
+    "start": "node src/server.js",
+    "smoke:session": "node scripts/smoke-session-client.mjs"
   },
   "dependencies": {
     "cors": "^2.8.5",

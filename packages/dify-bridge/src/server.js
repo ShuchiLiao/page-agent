@@ -31,10 +31,39 @@ const LLM_PROVIDER = (process.env.LLM_PROVIDER || 'openai').toLowerCase()
 const LLM_DISABLE_THINKING = (process.env.LLM_DISABLE_THINKING || 'false').toLowerCase() === 'true'
 const LLM_TOOL_CHOICE = process.env.LLM_TOOL_CHOICE || 'preserve'
 
+const STATIC_DIR = process.env.PAGE_AGENT_STATIC_DIR || path.join(__dirname, '../public')
+const RUNTIME_FILE_NAME = process.env.PAGE_AGENT_RUNTIME_FILE_NAME || 'page-agent.demo.js'
+const RUNTIME_ALIAS_FILE_NAME =
+	process.env.PAGE_AGENT_RUNTIME_ALIAS_FILE_NAME || 'page-agent.runtime.js'
+const STATIC_CACHE_SECONDS = Number(process.env.PAGE_AGENT_STATIC_CACHE_SECONDS || 0)
+
 const app = express()
 
 app.use(cors())
 app.use(express.json({ limit: '4mb' }))
+
+app.use(
+	'/static',
+	express.static(STATIC_DIR, {
+		fallthrough: true,
+		setHeaders: setStaticHeaders,
+	})
+)
+
+app.get(`/static/${RUNTIME_ALIAS_FILE_NAME}`, (_req, res) => {
+	const runtimeFilePath = path.join(STATIC_DIR, RUNTIME_FILE_NAME)
+
+	if (!fs.existsSync(runtimeFilePath)) {
+		res.status(404).json({
+			success: false,
+			error: `Runtime file not found: ${RUNTIME_FILE_NAME}`,
+		})
+		return
+	}
+
+	setStaticHeaders(res, runtimeFilePath)
+	res.sendFile(runtimeFilePath)
+})
 
 const server = http.createServer(app)
 const wss = new WebSocketServer({ server, path: '/ws' })
@@ -58,6 +87,18 @@ function sendJson(ws, payload) {
 	if (!isWsOpen(ws)) return false
 	ws.send(JSON.stringify(payload))
 	return true
+}
+
+function setStaticHeaders(res, filePath) {
+	if (filePath.endsWith('.js')) {
+		res.setHeader('Content-Type', 'application/javascript; charset=utf-8')
+	}
+
+	if (STATIC_CACHE_SECONDS > 0) {
+		res.setHeader('Cache-Control', `public, max-age=${STATIC_CACHE_SECONDS}`)
+	} else {
+		res.setHeader('Cache-Control', 'no-store')
+	}
 }
 
 function normalizeError(error) {
@@ -315,12 +356,17 @@ wss.on('connection', (ws, req) => {
 })
 
 app.get('/health', (_req, res) => {
+	const runtimeFilePath = path.join(STATIC_DIR, RUNTIME_FILE_NAME)
+
 	res.json({
 		ok: true,
 		service: 'page-agent-dify-bridge',
 		sessions: sessions.size,
 		llm_proxy_configured: Boolean(LLM_BASE_URL && LLM_API_KEY && LLM_MODEL_NAME),
 		token_enabled: Boolean(BRIDGE_TOKEN),
+		static_runtime_configured: fs.existsSync(runtimeFilePath),
+		static_runtime_url: `/static/${RUNTIME_FILE_NAME}`,
+		static_runtime_alias_url: `/static/${RUNTIME_ALIAS_FILE_NAME}`,
 		time: nowIso(),
 	})
 })
