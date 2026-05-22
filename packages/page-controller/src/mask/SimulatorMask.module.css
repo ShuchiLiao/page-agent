@@ -16,6 +16,19 @@
 	--magic-ink: rgba(16, 20, 38, 0.34);
 }
 
+.magicGirlStyle {
+	--magic-primary: rgba(196, 116, 255, 0.92);
+	--magic-secondary: rgba(98, 207, 255, 0.82);
+	--magic-gold: rgba(255, 229, 145, 0.92);
+	--magic-ink: rgba(16, 20, 38, 0.34);
+}
+
+.plainStyle {
+	--plain-cyan: rgba(20, 184, 166, 0.16);
+	--plain-blue: rgba(59, 130, 246, 0.14);
+	--plain-green: rgba(34, 197, 94, 0.1);
+}
+
 .wrapper.visible {
 	opacity: 1;
 	visibility: visible;
@@ -155,6 +168,99 @@
 
 .statusText {
 	white-space: nowrap;
+}
+
+.plainStyle .backdrop {
+	background:
+		radial-gradient(circle at 18% 18%, rgba(94, 234, 212, 0.16), transparent 34%),
+		radial-gradient(circle at 82% 22%, rgba(56, 189, 248, 0.13), transparent 32%),
+		radial-gradient(circle at 50% 108%, rgba(34, 197, 94, 0.1), transparent 44%),
+		linear-gradient(135deg, rgba(236, 253, 245, 0.12), rgba(224, 242, 254, 0.16));
+	backdrop-filter: blur(0.4px) saturate(1.04);
+}
+
+.plainStyle .backdrop::after {
+	background:
+		linear-gradient(135deg, rgba(13, 148, 136, 0.06), rgba(37, 99, 235, 0.06)),
+		radial-gradient(circle at center, transparent 0 64%, rgba(15, 23, 42, 0.06) 100%);
+}
+
+.plainStyle .aurora,
+.plainStyle .starField,
+.plainStyle .magicStage {
+	display: none;
+}
+
+.plainStyle .statusBadge {
+	position: absolute;
+	right: 24px;
+	bottom: 24px;
+	top: auto;
+	left: auto;
+
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+
+	width: max-content;
+	height: 32px;
+	min-width: 0;
+	min-height: 0;
+	max-width: calc(100vw - 48px);
+	max-height: 32px;
+
+	padding: 0 13px;
+	margin: 0;
+	border-radius: 999px;
+
+	background: rgba(236, 253, 245, 0.92);
+	border: 1px solid rgba(20, 184, 166, 0.36);
+	color: rgba(6, 95, 70, 0.96);
+
+	box-shadow:
+		0 8px 22px rgba(15, 118, 110, 0.14),
+		inset 0 1px 0 rgba(255, 255, 255, 0.78);
+
+	backdrop-filter: blur(8px) saturate(1.08);
+
+	transform: none;
+	overflow: hidden;
+	pointer-events: none;
+	writing-mode: horizontal-tb;
+	white-space: nowrap;
+}
+
+.plainStyle .statusOrb {
+	flex: 0 0 auto;
+	width: 8px;
+	height: 8px;
+	min-width: 8px;
+	min-height: 8px;
+	border-radius: 999px;
+
+	background: linear-gradient(135deg, #a7f3d0 0%, #10b981 48%, #047857 100%);
+	box-shadow: 0 0 8px rgba(16, 185, 129, 0.52);
+}
+
+.plainStyle .statusText {
+	display: inline-block;
+	flex: 0 0 auto;
+
+	width: auto;
+	height: auto;
+	min-width: 0;
+	min-height: 0;
+
+	color: rgba(6, 95, 70, 0.98);
+	font-size: 14px;
+	font-weight: 700;
+	line-height: 1;
+	letter-spacing: 0.02em;
+
+	white-space: nowrap;
+	writing-mode: horizontal-tb;
 }
 
 @keyframes aurora-drift {

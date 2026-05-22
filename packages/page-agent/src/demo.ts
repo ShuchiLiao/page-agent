@@ -50,6 +50,8 @@ if (autoInit) {
 
 			showPanel = ((url.searchParams.get('showPanel') as 'true' | 'false') || 'true') === 'true'
 
+			const uiStyle = url.searchParams.get('uiStyle') === 'plain' ? 'plain' : 'magic-girl'
+
 			const model = url.searchParams.get('model') || (llmProxy ? 'bridge-default' : DEMO_MODEL)
 
 			const baseURL = llmProxy
@@ -66,6 +68,7 @@ if (autoInit) {
 				apiKey,
 				language,
 				showPanel,
+				uiStyle,
 			}
 		} else {
 			console.log(' page-agent.js no current script detected, using default demo config')
@@ -75,6 +78,7 @@ if (autoInit) {
 				baseURL: import.meta.env.LLM_BASE_URL ? import.meta.env.LLM_BASE_URL : DEMO_BASE_URL,
 				apiKey: import.meta.env.LLM_API_KEY ? import.meta.env.LLM_API_KEY : DEMO_API_KEY,
 				showPanel,
+				uiStyle: 'magic-girl',
 			}
 		}
 

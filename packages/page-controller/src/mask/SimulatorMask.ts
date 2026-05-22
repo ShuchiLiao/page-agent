@@ -1,6 +1,16 @@
 import styles from './SimulatorMask.module.css'
 import cursorStyles from './cursor.module.css'
 
+export type SimulatorMaskStyle = 'magic-girl' | 'plain'
+
+export interface SimulatorMaskOptions {
+	uiStyle?: SimulatorMaskStyle
+}
+
+function normalizeUiStyle(uiStyle?: SimulatorMaskStyle): SimulatorMaskStyle {
+	return uiStyle === 'plain' ? 'plain' : 'magic-girl'
+}
+
 const BLOCKED_EVENTS = [
 	'click',
 	'mousedown',
@@ -17,17 +27,25 @@ export class SimulatorMask extends EventTarget {
 
 	#disposed = false
 	#cursor = document.createElement('div')
+	#uiStyle: SimulatorMaskStyle
 	#currentCursorX = 0
 	#currentCursorY = 0
 	#targetCursorX = 0
 	#targetCursorY = 0
 	#rafId = 0
 
-	constructor() {
+	constructor(options: SimulatorMaskOptions = {}) {
 		super()
 
+		this.#uiStyle = normalizeUiStyle(options.uiStyle)
+
 		this.wrapper.id = 'page-agent-runtime_simulator-mask'
-		this.wrapper.className = styles.wrapper
+		this.wrapper.className = [
+			styles.wrapper,
+			this.#uiStyle === 'plain' ? styles.plainStyle : styles.magicGirlStyle,
+		].join(' ')
+		this.wrapper.dataset.pageAgentUiStyle = this.#uiStyle
+
 		this.wrapper.setAttribute('data-browser-use-ignore', 'true')
 		this.wrapper.setAttribute('data-page-agent-ignore', 'true')
 
@@ -100,9 +118,9 @@ export class SimulatorMask extends EventTarget {
 		const statusBadge = document.createElement('div')
 		statusBadge.className = styles.statusBadge
 		statusBadge.innerHTML = `
-      <span class="${styles.statusOrb}"></span>
-      <span class="${styles.statusText}">魔法执行中</span>
-    `
+	<span class="${styles.statusOrb}"></span>
+	<span class="${styles.statusText}">${this.#uiStyle === 'plain' ? 'AI执行中' : '魔法执行中'}</span>
+`
 
 		magicStage.appendChild(circleBack)
 		magicStage.appendChild(circleFront)
@@ -115,7 +133,10 @@ export class SimulatorMask extends EventTarget {
 	}
 
 	#createCursor() {
-		this.#cursor.className = cursorStyles.cursor
+		this.#cursor.className = [
+			cursorStyles.cursor,
+			this.#uiStyle === 'plain' ? cursorStyles.plainStyle : cursorStyles.magicGirlStyle,
+		].join(' ')
 
 		const circle = document.createElement('div')
 		circle.className = cursorStyles.cursorCircle

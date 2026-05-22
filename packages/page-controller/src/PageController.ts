@@ -24,9 +24,20 @@ import { isAnchorElement } from './utils'
 /**
  * Configuration for PageController
  */
+
+export type PageAgentUiStyle = 'magic-girl' | 'plain'
 export interface PageControllerConfig extends dom.DomConfig {
 	/** Enable visual mask overlay during operations (default: false) */
 	enableMask?: boolean
+	/**
+	 * Visual style for the runtime mask and simulated cursor.
+	 *
+	 * - magic-girl: themed mask and magic-girl cursor
+	 * - plain: lightweight blue-green mask and green gradient cursor
+	 *
+	 * @default 'magic-girl'
+	 */
+	uiStyle?: PageAgentUiStyle
 }
 
 /**
@@ -104,7 +115,9 @@ export class PageController extends EventTarget {
 		if (this.maskReady !== null) return
 		this.maskReady = (async () => {
 			const { SimulatorMask } = await import('./mask/SimulatorMask')
-			this.mask = new SimulatorMask()
+			this.mask = new SimulatorMask({
+				uiStyle: this.config.uiStyle,
+			})
 		})()
 	}
 	// ======= State Queries =======
