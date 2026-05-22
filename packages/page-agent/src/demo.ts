@@ -27,6 +27,13 @@ const DEMO_MODEL = 'qwen3.5-plus'
 const DEMO_BASE_URL = 'https://page-ag-testing-ohftxirgbn.cn-shanghai.fcapp.run'
 const DEMO_API_KEY = 'NA'
 
+function redactPageAgentConfig(config: PageAgentConfig) {
+	return {
+		...config,
+		apiKey: config.apiKey ? '***' : config.apiKey,
+	}
+}
+
 // in case document.x is not ready yet
 if (autoInit) {
 	setTimeout(() => {
@@ -104,6 +111,9 @@ if (autoInit) {
 			})
 		}
 
-		console.log(' page-agent.js initialized with config:', window.pageAgent.config)
+		console.log(
+			' page-agent.js initialized with config:',
+			redactPageAgentConfig(window.pageAgent.config)
+		)
 	})
 }

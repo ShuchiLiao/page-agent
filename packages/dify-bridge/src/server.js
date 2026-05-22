@@ -1,6 +1,7 @@
 import cors from 'cors'
 import dotenv from 'dotenv'
 import express from 'express'
+import jwt from 'jsonwebtoken'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -20,7 +21,16 @@ dotenv.config({
 
 const HOST = process.env.PAGE_AGENT_BRIDGE_HOST || '0.0.0.0'
 const PORT = Number(process.env.PAGE_AGENT_BRIDGE_PORT || 8787)
-const BRIDGE_TOKEN = process.env.PAGE_AGENT_BRIDGE_TOKEN || ''
+const BRIDGE_SERVICE_TOKEN =
+	process.env.PAGE_AGENT_BRIDGE_SERVICE_TOKEN ||
+	process.env.PAGE_AGENT_BRIDGE_TOKEN ||
+	process.env.BRIDGE_TOKEN ||
+	''
+
+const RUNTIME_JWT_SECRET = process.env.PAGE_AGENT_RUNTIME_JWT_SECRET || ''
+const RUNTIME_JWT_ISSUER =
+	process.env.PAGE_AGENT_RUNTIME_JWT_ISSUER || 'page-agent-business-backend'
+const RUNTIME_JWT_AUDIENCE = process.env.PAGE_AGENT_RUNTIME_JWT_AUDIENCE || 'page-agent-bridge'
 
 const LLM_BASE_URL = trimTrailingSlash(process.env.LLM_BASE_URL || '')
 const LLM_API_KEY = process.env.LLM_API_KEY || ''
@@ -119,18 +129,119 @@ function extractBearerToken(req) {
 	return match?.[1] || ''
 }
 
-function requireBridgeToken(req, res, next) {
-	if (!BRIDGE_TOKEN) {
+function verifyRuntimeJwt(token) {
+	if (!RUNTIME_JWT_SECRET || !token) return null
+
+	try {
+		const claims = jwt.verify(token, RUNTIME_JWT_SECRET, {
+			algorithms: ['HS256'],
+			issuer: RUNTIME_JWT_ISSUER,
+			audience: RUNTIME_JWT_AUDIENCE,
+		})
+
+		if (!claims || typeof claims !== 'object') return null
+		return claims
+	} catch {
+		return null
+	}
+}
+
+function normalizeScopes(claims) {
+	const scope = claims?.scope || claims?.scopes || ''
+
+	if (Array.isArray(scope)) {
+		return scope.map(String)
+	}
+
+	if (typeof scope === 'string') {
+		return scope.split(/\s+/).filter(Boolean)
+	}
+
+	return []
+}
+
+function hasScope(claims, requiredScope) {
+	const scopes = normalizeScopes(claims)
+	return scopes.includes('*') || scopes.includes(requiredScope)
+}
+
+function authenticateToken(token) {
+	if (BRIDGE_SERVICE_TOKEN && token === BRIDGE_SERVICE_TOKEN) {
+		return {
+			type: 'service',
+			claims: null,
+		}
+	}
+
+	const claims = verifyRuntimeJwt(token)
+
+	if (claims) {
+		return {
+			type: 'runtime',
+			claims,
+		}
+	}
+
+	return null
+}
+
+function runtimeSessionMatches(claims, sessionId) {
+	return typeof claims?.sid === 'string' && claims.sid === sessionId
+}
+
+function requireServiceToken(req, res, next) {
+	if (!BRIDGE_SERVICE_TOKEN && !RUNTIME_JWT_SECRET) {
+		next()
+		return
+	}
+
+	if (!BRIDGE_SERVICE_TOKEN) {
+		res.status(500).json({
+			success: false,
+			error: 'PAGE_AGENT_BRIDGE_SERVICE_TOKEN is not configured',
+		})
+		return
+	}
+
+	const token = extractBearerToken(req)
+	const auth = authenticateToken(token)
+
+	if (auth?.type !== 'service') {
+		res.status(401).json({
+			success: false,
+			error: 'Unauthorized bridge service request',
+		})
+		return
+	}
+
+	next()
+}
+
+function requireLlmProxyToken(req, res, next) {
+	if (!BRIDGE_SERVICE_TOKEN && !RUNTIME_JWT_SECRET) {
 		next()
 		return
 	}
 
 	const token = extractBearerToken(req)
+	const auth = authenticateToken(token)
 
-	if (token !== BRIDGE_TOKEN) {
+	if (!auth) {
 		res.status(401).json({
-			success: false,
-			error: 'Unauthorized bridge request',
+			error: {
+				message: 'Unauthorized LLM proxy request',
+				type: 'auth_error',
+			},
+		})
+		return
+	}
+
+	if (auth.type === 'runtime' && !hasScope(auth.claims, 'page-agent:llm')) {
+		res.status(403).json({
+			error: {
+				message: 'Runtime token does not have page-agent:llm scope',
+				type: 'auth_error',
+			},
 		})
 		return
 	}
@@ -271,13 +382,37 @@ wss.on('connection', (ws, req) => {
 	const sessionId = url.searchParams.get('session_id') || 'default'
 	const token = url.searchParams.get('token') || ''
 
-	if (BRIDGE_TOKEN && token !== BRIDGE_TOKEN) {
-		sendJson(ws, {
-			type: 'error',
-			error: 'Unauthorized websocket connection',
-		})
-		ws.close()
-		return
+	if (BRIDGE_SERVICE_TOKEN || RUNTIME_JWT_SECRET) {
+		const auth = authenticateToken(token)
+
+		if (!auth) {
+			sendJson(ws, {
+				type: 'error',
+				error: 'Unauthorized websocket connection',
+			})
+			ws.close(1008, 'Unauthorized websocket connection')
+			return
+		}
+
+		if (auth.type === 'runtime') {
+			if (!runtimeSessionMatches(auth.claims, sessionId)) {
+				sendJson(ws, {
+					type: 'error',
+					error: 'Runtime token session does not match websocket session_id',
+				})
+				ws.close(1008, 'Runtime token session mismatch')
+				return
+			}
+
+			if (!hasScope(auth.claims, 'page-agent:ws')) {
+				sendJson(ws, {
+					type: 'error',
+					error: 'Runtime token does not have page-agent:ws scope',
+				})
+				ws.close(1008, 'Runtime token scope denied')
+				return
+			}
+		}
 	}
 
 	sessions.set(sessionId, {
@@ -363,15 +498,20 @@ app.get('/health', (_req, res) => {
 		service: 'page-agent-dify-bridge',
 		sessions: sessions.size,
 		llm_proxy_configured: Boolean(LLM_BASE_URL && LLM_API_KEY && LLM_MODEL_NAME),
-		token_enabled: Boolean(BRIDGE_TOKEN),
+
+		service_token_enabled: Boolean(BRIDGE_SERVICE_TOKEN),
+		runtime_jwt_enabled: Boolean(RUNTIME_JWT_SECRET),
+		token_enabled: Boolean(BRIDGE_SERVICE_TOKEN || RUNTIME_JWT_SECRET),
+
 		static_runtime_configured: fs.existsSync(runtimeFilePath),
 		static_runtime_url: `/static/${RUNTIME_FILE_NAME}`,
 		static_runtime_alias_url: `/static/${RUNTIME_ALIAS_FILE_NAME}`,
+
 		time: nowIso(),
 	})
 })
 
-app.get('/api/llm/config', requireBridgeToken, (_req, res) => {
+app.get('/api/llm/config', requireServiceToken, (_req, res) => {
 	res.json({
 		success: true,
 		configured: Boolean(LLM_BASE_URL && LLM_API_KEY && LLM_MODEL_NAME),
@@ -381,9 +521,9 @@ app.get('/api/llm/config', requireBridgeToken, (_req, res) => {
 	})
 })
 
-app.post('/v1/chat/completions', requireBridgeToken, forwardChatCompletions)
+app.post('/v1/chat/completions', requireLlmProxyToken, forwardChatCompletions)
 
-app.get('/api/page-agent/sessions', requireBridgeToken, (_req, res) => {
+app.get('/api/page-agent/sessions', requireServiceToken, (_req, res) => {
 	res.json({
 		success: true,
 		sessions: Array.from(sessions.values()).map((session) => ({
@@ -395,7 +535,7 @@ app.get('/api/page-agent/sessions', requireBridgeToken, (_req, res) => {
 	})
 })
 
-app.post('/api/page-agent/execute', requireBridgeToken, async (req, res) => {
+app.post('/api/page-agent/execute', requireServiceToken, async (req, res) => {
 	const {
 		session_id: sessionId = 'default',
 		instruction,
@@ -489,5 +629,6 @@ server.listen(PORT, HOST, () => {
 	console.log(`[bridge] listening on http://${HOST}:${PORT}`)
 	console.log(`[bridge] websocket endpoint: ws://${HOST}:${PORT}/ws`)
 	console.log(`[bridge] llm proxy: ${LLM_BASE_URL ? 'configured' : 'not configured'}`)
-	console.log(`[bridge] token auth: ${BRIDGE_TOKEN ? 'enabled' : 'disabled'}`)
+	console.log(`[bridge] service token auth: ${BRIDGE_SERVICE_TOKEN ? 'enabled' : 'disabled'}`)
+	console.log(`[bridge] runtime jwt auth: ${RUNTIME_JWT_SECRET ? 'enabled' : 'disabled'}`)
 })

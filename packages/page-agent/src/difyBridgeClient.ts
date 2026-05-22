@@ -35,6 +35,18 @@ function buildBridgeURL(bridgeURL: string, sessionId: string, token: string) {
 	return url.toString()
 }
 
+function redactBridgeURL(urlString: string) {
+	try {
+		const url = new URL(urlString)
+		if (url.searchParams.has('token')) {
+			url.searchParams.set('token', '***')
+		}
+		return url.toString()
+	} catch {
+		return urlString.replace(/([?&]token=)[^&]+/i, '$1***')
+	}
+}
+
 function sendJson(ws: WebSocket | undefined, payload: unknown) {
 	if (!ws || ws.readyState !== WebSocket.OPEN) return false
 	ws.send(JSON.stringify(payload))
@@ -64,13 +76,14 @@ export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeC
 		ws = new WebSocket(url)
 
 		ws.addEventListener('open', () => {
+			const safeURL = redactBridgeURL(url)
+
 			sendJson(ws, {
 				type: 'log',
 				session_id: sessionId,
-				message: `PageAgent connected to Dify bridge: ${url}`,
+				message: `PageAgent connected to Dify bridge: ${safeURL}`,
 			})
-
-			console.log('[PageAgent bridge] connected:', url)
+			console.log('[PageAgent bridge] connected:', safeURL)
 		})
 
 		ws.addEventListener('message', async (event) => {
