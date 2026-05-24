@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="UTF-8" />
+		<title>Dify + PageAgent Session Example</title>
+	</head>
+	<body>
+		<h1>Dify + PageAgent Session Example</h1>
+
+		<script type="module">
+			import { loadPageAgentRuntimeFromSession } from './load-runtime.from-session.js'
+
+			const pageAgentSessionId = await loadPageAgentRuntimeFromSession({
+				sessionEndpoint: '/api/page-agent/session',
+				uiStyle: 'plain',
+				showPanel: false,
+				lang: 'zh-CN',
+			})
+
+			console.log('[PageAgent] session ready for Dify:', pageAgentSessionId)
+
+			window.difyChatbotConfig = {
+				token: 'Dify chatbot token',
+				baseUrl: 'Dify baseUrl，例如 http://127.0.0.1',
+				inputs: {
+					page_agent_session_id: pageAgentSessionId,
+				},
+				systemVariables: {
+					user_id: '当前业务用户ID',
+				},
+			}
+
+			const difyScript = document.createElement('script')
+			difyScript.src = `${window.difyChatbotConfig.baseUrl.replace(/\/+$/, '')}/embed.min.js`
+			difyScript.id = 'dify-chatbot-script'
+			difyScript.defer = true
+			document.body.appendChild(difyScript)
+		</script>
+	</body>
+</html>

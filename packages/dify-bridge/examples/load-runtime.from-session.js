@@ -5,11 +5,17 @@ export async function loadPageAgentRuntimeFromSession(options = {}) {
 		showPanel = false,
 		lang = 'zh-CN',
 		model = 'bridge-default',
+		forceReload = false,
 	} = options
 
-	if (window.__PAGE_AGENT_RUNTIME_INJECTED__) {
+	if (window.__PAGE_AGENT_RUNTIME_INJECTED__ && !forceReload) {
 		console.warn('[PageAgent] runtime already injected.')
 		return window.__PAGE_AGENT_SESSION_ID__
+	}
+
+	if (forceReload) {
+		window.__PAGE_AGENT_RUNTIME_INJECTED__ = false
+		window.__PAGE_AGENT_SESSION_ID__ = undefined
 	}
 
 	const response = await fetch(sessionEndpoint, {
@@ -26,12 +32,26 @@ export async function loadPageAgentRuntimeFromSession(options = {}) {
 
 	const config = await response.json()
 
-	if (!config?.sessionId || !config?.bridgeToken || !config?.runtimeUrl) {
+	if (!config?.success) {
+		throw new Error(config?.error || 'Failed to create PageAgent session')
+	}
+
+	if (
+		!config?.sessionId ||
+		!config?.bridgeToken ||
+		!config?.runtimeUrl ||
+		!config?.bridgeURL ||
+		!config?.bridgeHttpURL
+	) {
 		throw new Error('Invalid PageAgent session config from backend')
 	}
 
 	window.__PAGE_AGENT_RUNTIME_INJECTED__ = true
 	window.__PAGE_AGENT_SESSION_ID__ = config.sessionId
+	window.__PAGE_AGENT_SESSION_CONFIG__ = {
+		...config,
+		bridgeToken: '***',
+	}
 
 	const params = new URLSearchParams({
 		bridge: 'true',
@@ -49,15 +69,23 @@ export async function loadPageAgentRuntimeFromSession(options = {}) {
 	const script = document.createElement('script')
 	script.src = `${config.runtimeUrl}?${params.toString()}`
 	script.async = true
+	script.dataset.pageAgentRuntime = 'true'
 
-	script.onerror = () => {
-		window.__PAGE_AGENT_RUNTIME_INJECTED__ = false
-		throw new Error(`Failed to load PageAgent runtime: ${script.src}`)
-	}
+	const loadPromise = new Promise((resolve, reject) => {
+		script.onload = () => {
+			console.log('[PageAgent] runtime loaded.')
+			console.log('[PageAgent] sessionId:', config.sessionId)
+			resolve(config.sessionId)
+		}
+
+		script.onerror = () => {
+			window.__PAGE_AGENT_RUNTIME_INJECTED__ = false
+			window.__PAGE_AGENT_SESSION_ID__ = undefined
+			reject(new Error(`Failed to load PageAgent runtime: ${config.runtimeUrl}`))
+		}
+	})
 
 	document.head.appendChild(script)
 
-	console.log('[PageAgent] runtime loading with session:', config.sessionId)
-
-	return config.sessionId
+	return loadPromise
 }

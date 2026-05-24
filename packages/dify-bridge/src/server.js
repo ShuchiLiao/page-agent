@@ -8,7 +8,7 @@ import http from 'node:http'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { WebSocketServer } from 'ws'
+import { WebSocket, WebSocketServer } from 'ws'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -18,6 +18,41 @@ dotenv.config({
 		? path.join(__dirname, '../.env')
 		: undefined,
 })
+
+function readPositiveNumberEnv(name, defaultValue) {
+	const value = Number(process.env[name])
+
+	if (!Number.isFinite(value) || value <= 0) {
+		return defaultValue
+	}
+
+	return value
+}
+
+const EXECUTE_DEFAULT_TIMEOUT_SECONDS = readPositiveNumberEnv(
+	'PAGE_AGENT_EXECUTE_DEFAULT_TIMEOUT_SECONDS',
+	180
+)
+
+const EXECUTE_MAX_TIMEOUT_SECONDS = readPositiveNumberEnv(
+	'PAGE_AGENT_EXECUTE_MAX_TIMEOUT_SECONDS',
+	300
+)
+
+function resolveExecuteTimeoutSeconds(value) {
+	const fallbackTimeoutSeconds = Math.min(
+		EXECUTE_DEFAULT_TIMEOUT_SECONDS,
+		EXECUTE_MAX_TIMEOUT_SECONDS
+	)
+
+	const requestedTimeoutSeconds = Number(value)
+
+	if (!Number.isFinite(requestedTimeoutSeconds) || requestedTimeoutSeconds <= 0) {
+		return fallbackTimeoutSeconds
+	}
+
+	return Math.min(requestedTimeoutSeconds, EXECUTE_MAX_TIMEOUT_SECONDS)
+}
 
 const HOST = process.env.PAGE_AGENT_BRIDGE_HOST || '0.0.0.0'
 const PORT = Number(process.env.PAGE_AGENT_BRIDGE_PORT || 8787)
@@ -90,7 +125,7 @@ function trimTrailingSlash(value) {
 }
 
 function isWsOpen(ws) {
-	return ws && ws.readyState === ws.OPEN
+	return ws?.readyState === WebSocket.OPEN
 }
 
 function sendJson(ws, payload) {
@@ -331,12 +366,15 @@ function normalizeChatCompletionRequest(body) {
 }
 
 async function forwardChatCompletions(req, res) {
+	let timeout
+
 	try {
 		assertLlmConfigured()
 
 		const upstreamURL = `${LLM_BASE_URL}/chat/completions`
 		const controller = new AbortController()
-		const timeout = setTimeout(() => {
+
+		timeout = setTimeout(() => {
 			controller.abort()
 		}, LLM_REQUEST_TIMEOUT_MS)
 
@@ -359,8 +397,6 @@ async function forwardChatCompletions(req, res) {
 			signal: controller.signal,
 		})
 
-		clearTimeout(timeout)
-
 		const text = await upstreamResponse.text()
 		const contentType = upstreamResponse.headers.get('content-type') || 'application/json'
 
@@ -374,6 +410,10 @@ async function forwardChatCompletions(req, res) {
 				type: 'llm_proxy_error',
 			},
 		})
+	} finally {
+		if (timeout) {
+			clearTimeout(timeout)
+		}
 	}
 }
 
@@ -496,7 +536,13 @@ app.get('/health', (_req, res) => {
 	res.json({
 		ok: true,
 		service: 'page-agent-dify-bridge',
+
 		sessions: sessions.size,
+		pending_requests: pendingRequests.size,
+
+		execute_default_timeout_seconds: EXECUTE_DEFAULT_TIMEOUT_SECONDS,
+		execute_max_timeout_seconds: EXECUTE_MAX_TIMEOUT_SECONDS,
+
 		llm_proxy_configured: Boolean(LLM_BASE_URL && LLM_API_KEY && LLM_MODEL_NAME),
 
 		service_token_enabled: Boolean(BRIDGE_SERVICE_TOKEN),
@@ -540,13 +586,16 @@ app.post('/api/page-agent/execute', requireServiceToken, async (req, res) => {
 		session_id: sessionId = 'default',
 		instruction,
 		risk_level: riskLevel = 'read_only',
-		timeout_seconds: timeoutSeconds = 60,
+		timeout_seconds: requestedTimeoutSeconds = EXECUTE_DEFAULT_TIMEOUT_SECONDS,
 		return_history: returnHistory = false,
 	} = req.body || {}
+
+	const timeoutSeconds = resolveExecuteTimeoutSeconds(requestedTimeoutSeconds)
 
 	if (!instruction || typeof instruction !== 'string') {
 		res.status(400).json({
 			success: false,
+			code: 'MISSING_INSTRUCTION',
 			error: 'Missing required field: instruction',
 		})
 		return
@@ -555,16 +604,18 @@ app.post('/api/page-agent/execute', requireServiceToken, async (req, res) => {
 	const session = sessions.get(sessionId)
 
 	if (!session || !isWsOpen(session.ws)) {
-		res.status(409).json({
+		res.status(404).json({
 			success: false,
+			code: 'PAGE_AGENT_SESSION_NOT_CONNECTED',
 			error: `No browser PageAgent session connected for session_id=${sessionId}`,
-			hint: 'Inject page-agent.demo.js with bridge=true and the same sessionId first.',
+			session_id: sessionId,
+			hint: 'Load PageAgent runtime with bridge=true and the same sessionId first.',
 		})
 		return
 	}
 
 	const requestId = crypto.randomUUID()
-	const timeoutMs = Math.max(1, Number(timeoutSeconds)) * 1000
+	const timeoutMs = timeoutSeconds * 1000
 
 	const sent = sendJson(session.ws, {
 		type: 'execute',
@@ -579,7 +630,9 @@ app.post('/api/page-agent/execute', requireServiceToken, async (req, res) => {
 	if (!sent) {
 		res.status(409).json({
 			success: false,
+			code: 'PAGE_AGENT_SESSION_NOT_OPEN',
 			error: `Browser PageAgent session is not open for session_id=${sessionId}`,
+			session_id: sessionId,
 		})
 		return
 	}
@@ -618,6 +671,7 @@ app.post('/api/page-agent/execute', requireServiceToken, async (req, res) => {
 
 		res.status(504).json({
 			success: false,
+			code: 'PAGE_AGENT_EXECUTE_FAILED',
 			error: errorText,
 			request_id: requestId,
 			session_id: sessionId,
