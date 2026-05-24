@@ -18,13 +18,9 @@ page-agent-bridge
 
 以下流程用于内网小规模部署验证，默认推荐 `service token + runtime token` 模式。
 
-### 1. 构建 bridge 镜像
+### 1. 下载 bridge 镜像
 
-在 PageAgent 仓库根目录执行：
-
-```bash
-docker build -f packages/dify-bridge/Dockerfile -t page-agent-bridge:local .
-```
+登录 https://hub.eztolink.net:5447，下载ai/page-agent-bridge:local
 
 ### 2. 准备环境变量
 
@@ -38,23 +34,64 @@ PAGE_AGENT_BRIDGE_PORT=8787
 PAGE_AGENT_BRIDGE_SERVICE_TOKEN=replace-with-long-random-service-token
 
 # 浏览器 PageAgent runtime 连接 /ws 和调用 /v1/chat/completions 时使用。
-# 如果不配置该项，runtime 会复用 PAGE_AGENT_BRIDGE_SERVICE_TOKEN。
+# 如果不配置该项，runtime 会复用PAGE_AGENT_BRIDGE_SERVICE_TOKEN。 
 PAGE_AGENT_RUNTIME_TOKEN=replace-with-long-random-runtime-token
 
 # 如果使用 bridge 的 LLM proxy，需要配置以下变量。
 LLM_BASE_URL=https://your-openai-compatible-base-url/v1
 LLM_API_KEY=your-api-key
 LLM_MODEL_NAME=your-model-name
-# 阿里通义千问是dashscope
+
+# 阿里通义千问是dashscope, 需要特殊设置LLM_PROVIDER和LLM_DISABLE_THINKING
+# 其他模型通常设置LLM_PROVIDER=openai，LLM_DISABLE_THINKING=false
 LLM_PROVIDER=dashscope
 LLM_DISABLE_THINKING=true
+LLM_TOOL_CHOICE=auto
 
 PAGE_AGENT_EXECUTE_DEFAULT_TIMEOUT_SECONDS=180
 PAGE_AGENT_EXECUTE_MAX_TIMEOUT_SECONDS=300
+
+# Cache page agent runtime的时长，调试阶段可设置为0
 PAGE_AGENT_STATIC_CACHE_SECONDS=0
+
+PAGE_AGENT_RUNTIME_FILE_NAME=page-agent.demo.js
+PAGE_AGENT_RUNTIME_ALIAS_FILE_NAME=page-agent.runtime.js
 ```
 
+
+
 ### 3. 启动 bridge 容器
+准备 docker-compose.page-agent-bridge.yaml文件如下：
+```code
+name: page-agent-bridge-stack
+services:
+  page-agent-bridge:
+    image: page-agent-bridge:local
+    container_name: page-agent-bridge
+    env_file:
+      - .env.page-agent-bridge
+    ports:
+      - "8787:8787"
+    restart: unless-stopped
+    networks:
+      - dify_network
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  dify_network:
+    external: true
+    name: docker_default
+```
+
 
 在 Dify 的 `docker` 目录下执行：
 
@@ -79,24 +116,10 @@ curl http://127.0.0.1:8787/health
 }
 ```
 
-### 4. 在业务网页加载 PageAgent runtime
+### 4. 在业务网页加载 Page Agent runtime
 
-演示阶段可以使用 `inject_page_agent_runtime_local.js` 注入 runtime：
+需要前端完成注入静态runtime文件，参考“七、静态 runtime 文件”
 
-```text
-1. 打开业务网页并完成登录。
-2. 按 F12 打开 Chrome DevTools。
-3. 进入 Console。
-4. 打开 inject_page_agent_runtime_local.js，修改 CONFIG 中的地址、sessionId 和 token。
-5. 将整个脚本复制到 Console 执行。
-```
-
-执行成功后，用 service token 查看当前 session：
-
-```bash
-curl -H "Authorization: Bearer <PAGE_AGENT_BRIDGE_SERVICE_TOKEN>" \
-  http://127.0.0.1:8787/api/page-agent/sessions
-```
 
 ### 5. 从 Dify 或 curl 调用 execute
 
@@ -105,14 +128,17 @@ curl -X POST "http://127.0.0.1:8787/api/page-agent/execute" \
   -H "Authorization: Bearer <PAGE_AGENT_BRIDGE_SERVICE_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
-    "session_id": "pa_user001_xxx",
+    "session_id": "test-session-01",
     "instruction": "读取当前网页标题，并简要说明当前页面是什么系统页面。",
     "risk_level": "read_only",
     "timeout_seconds": 180,
     "return_history": false
   }'
 ```
-
+如：
+```bash
+curl -X POST "http://127.0.0.1:8787/api/page-agent/execute" -H "Authorization: Bearer replace-with-long-random-service-token" -H "Content-Type: application/json" -d '{"session_id":"test-session-01","instruction":"读取当前网页标题，并简要说明当前页面是什么系统页面。","risk_level":"read_only","timeout_seconds":180,"return_history":false}'
+```
 Dify 容器内调用时，URL 使用：
 
 ```text
@@ -121,7 +147,7 @@ http://page-agent-bridge:8787/api/page-agent/execute
 
 ---
 
-## 一、职责边界
+## 一、任务边界
 
 ### bridge 负责什么
 
@@ -185,7 +211,7 @@ page-agent-bridge
 Dify Chatflow / 业务后端
 ```
 
-容器化后推荐结构：
+容器化后结构：
 
 ```text
 Dify 容器
@@ -260,7 +286,8 @@ LLM_BASE_URL=https://your-openai-compatible-base-url/v1
 LLM_API_KEY=your-api-key
 LLM_MODEL_NAME=your-model-name
 LLM_PROVIDER=openai
-LLM_DISABLE_THINKING=true
+LLM_DISABLE_THINKING=false
+LLM_TOOL_CHOICE=auto
 ```
 
 浏览器 runtime 不直接持有 LLM API key。PageAgent runtime 调用 bridge 的：
@@ -318,7 +345,7 @@ GET /health
   "static_runtime_configured": true,
   "static_runtime_url": "/static/page-agent.demo.js",
   "static_runtime_alias_url": "/static/page-agent.runtime.js",
-  "time": "2026-05-24T00:00:00.000Z"
+  "time": "1800-01-01T00:00:00.000Z"
 }
 ```
 
@@ -338,9 +365,9 @@ Authorization: Bearer <PAGE_AGENT_BRIDGE_SERVICE_TOKEN>
   "success": true,
   "sessions": [
     {
-      "session_id": "pa_user001_xxx",
-      "connected_at": "2026-05-24T00:00:00.000Z",
-      "last_seen_at": "2026-05-24T00:00:10.000Z",
+      "session_id": "test-session-01",
+      "connected_at": "1800-01-01T00:00:00.000Z",
+      "last_seen_at": "1800-01-01T00:00:00.000Z",
       "connected": true
     }
   ]
@@ -362,10 +389,10 @@ Content-Type: application/json
 
 ```json
 {
-  "session_id": "pa_user001_xxx",
+  "session_id": "test-session-01",
   "instruction": "读取当前网页标题，并简要说明当前页面是什么系统页面。",
   "risk_level": "read_only",
-  "timeout_seconds": 60,
+  "timeout_seconds": 180,
   "return_history": false
 }
 ```
@@ -388,7 +415,7 @@ return_history：是否返回 PageAgent 执行历史和原始结果。调试时�
   "data": "当前网页标题是：设备监测 - 某某系统。",
   "error": null,
   "request_id": "uuid",
-  "session_id": "pa_user001_xxx"
+  "session_id": "test-session-01"
 }
 ```
 
@@ -433,40 +460,6 @@ bridge 托管：
 
 注意：自动连接 bridge 时不要加 `autoInit=false`。
 
-### 前端演示：使用 `inject_page_agent_runtime_local.js` 注入 runtime
-
-如果暂时不能修改业务前端源码，可以先在 Chrome 中使用 `inject_page_agent_runtime_local.js` 演示注入。
-
-使用步骤：
-
-```text
-1. 打开业务网页并完成登录。
-2. 按 F12 打开 Chrome DevTools。
-3. 进入 Console。
-4. 修改 inject_page_agent_runtime_local.js 里的 CONFIG。
-5. 将整个脚本复制到 Console 执行。
-6. Console 输出 PageAgent runtime loaded 和 sessionId 后，即表示 runtime 已加载并连接 bridge。
-```
-
-`inject_page_agent_runtime_local.js` 支持两种 LLM 方式：
-
-```text
-useBridgeLlmProxy = true：
-  PageAgent runtime 的 LLM 请求走 bridge 的 /v1/chat/completions。
-
-useBridgeLlmProxy = false：
-  PageAgent runtime 直接调用自有模型网关或业务后端 LLM proxy。
-```
-
-执行成功后，可以查看当前 session：
-
-```bash
-curl -H "Authorization: Bearer <PAGE_AGENT_BRIDGE_SERVICE_TOKEN>" \
-  http://127.0.0.1:8787/api/page-agent/sessions
-```
-
-该方式适合本地验证或临时演示。正式接入时，建议由业务前端在页面初始化时自动加载 page agent runtime，并把 `sessionId` 传给 Dify。
-
 ### 前端示例 1：使用 bridge 的 LLM proxy
 
 这种方式下，PageAgent runtime 的 LLM 请求会发到 bridge 的：
@@ -479,10 +472,10 @@ bridge 再转发到 `.env` 中配置的 `LLM_BASE_URL`。浏览器不直接持�
 
 ```js
 const pageAgentConfig = {
-  runtimeUrl: 'http://127.0.0.1:8787/static/page-agent.runtime.js',
-  bridgeURL: 'ws://127.0.0.1:8787/ws',
-  bridgeHttpURL: 'http://127.0.0.1:8787',
-  sessionId: 'pa_user001_xxx',
+  runtimeUrl: 'http://服务器IP:8787/static/page-agent.runtime.js',
+  bridgeURL: 'ws://服务器IP:8787/ws',
+  bridgeHttpURL: 'http://服务器IP:8787',
+  sessionId: 'test-session-01',
 
   // 如果配置了 PAGE_AGENT_RUNTIME_TOKEN，这里填 runtime token；
   // 如果没有配置 PAGE_AGENT_RUNTIME_TOKEN，这里填 service token。
@@ -522,17 +515,17 @@ window.__PAGE_AGENT_SESSION_ID__ = pageAgentConfig.sessionId
 
 ```js
 const pageAgentConfig = {
-  runtimeUrl: 'http://127.0.0.1:8787/static/page-agent.runtime.js',
-  bridgeURL: 'ws://127.0.0.1:8787/ws',
-  sessionId: 'pa_user001_xxx',
+  runtimeUrl: 'http://服务器ip:8787/static/page-agent.runtime.js',
+  bridgeURL: 'ws://服务器ip:8787/ws',
+  sessionId: 'test-session-01',
 
   // 只用于连接 bridge 的 /ws。
   bridgeToken: '<PAGE_AGENT_RUNTIME_TOKEN 或 PAGE_AGENT_BRIDGE_SERVICE_TOKEN>',
 
   // 自有模型网关或业务后端 LLM proxy。
-  llmBaseURL: 'http://llm-gateway.internal/v1',
+  llmBaseURL: 'http://your_ip/llm/v1',
   llmApiKey: '<LLM_GATEWAY_RUNTIME_TOKEN>',
-  llmModel: 'qwen-plus',
+  llmModel: 'xxxxx',
 }
 
 const params = new URLSearchParams({
@@ -589,7 +582,7 @@ Body：
   "session_id": "{{page_agent_session_id}}",
   "instruction": "{{instruction}}",
   "risk_level": "read_only",
-  "timeout_seconds": 60,
+  "timeout_seconds": 180,
   "return_history": false
 }
 ```
@@ -598,30 +591,3 @@ Body：
 
 ---
 
-## 九、运行方式
-
-构建镜像：
-
-```bash
-docker build -f packages/dify-bridge/Dockerfile -t page-agent-bridge:local .
-```
-
-使用 compose 启动：
-
-```bash
-docker compose -f docker-compose.page-agent-bridge.yaml up -d
-```
-
-查看日志：
-
-```bash
-docker logs -f page-agent-bridge
-```
-
-检查健康状态：
-
-```bash
-curl http://127.0.0.1:8787/health
-```
-
----

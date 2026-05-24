@@ -14,13 +14,14 @@
 
 		// 当前页面 sessionId。
 		// 本地演示可固定写死；生产建议由业务后端或业务前端生成。
-		sessionId:
-			window.__PAGE_AGENT_SESSION_ID__ ||
-			`pa_local_${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`,
+		sessionId: `test-session-01`,
+		// sessionId:
+		// 	window.__PAGE_AGENT_SESSION_ID__ ||
+		// 	`pa_local_${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`,
 
 		// 如果配置了 PAGE_AGENT_RUNTIME_TOKEN，这里填 runtime token。
 		// 如果没有配置 PAGE_AGENT_RUNTIME_TOKEN，这里填 PAGE_AGENT_BRIDGE_SERVICE_TOKEN。
-		bridgeToken: 'replace-with-runtime-token-or-service-token',
+		bridgeToken: 'replace-with-long-random-runtime-token',
 
 		// 是否使用 bridge 的 LLM proxy。
 		// true: PageAgent 调 http://127.0.0.1:8787/v1/chat/completions

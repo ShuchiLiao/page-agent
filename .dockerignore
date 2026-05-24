@@ -59,3 +59,6 @@ coverage
 **/.cache
 .tmp
 **/.tmp
+
+# Others
+.readme.md
