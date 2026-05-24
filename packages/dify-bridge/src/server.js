@@ -1,7 +1,6 @@
 import cors from 'cors'
 import dotenv from 'dotenv'
 import express from 'express'
-import jwt from 'jsonwebtoken'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -62,10 +61,8 @@ const BRIDGE_SERVICE_TOKEN =
 	process.env.BRIDGE_TOKEN ||
 	''
 
-const RUNTIME_JWT_SECRET = process.env.PAGE_AGENT_RUNTIME_JWT_SECRET || ''
-const RUNTIME_JWT_ISSUER =
-	process.env.PAGE_AGENT_RUNTIME_JWT_ISSUER || 'page-agent-business-backend'
-const RUNTIME_JWT_AUDIENCE = process.env.PAGE_AGENT_RUNTIME_JWT_AUDIENCE || 'page-agent-bridge'
+const RUNTIME_TOKEN =
+	process.env.PAGE_AGENT_RUNTIME_TOKEN || process.env.PAGE_AGENT_BRIDGE_RUNTIME_TOKEN || ''
 
 const LLM_BASE_URL = trimTrailingSlash(process.env.LLM_BASE_URL || '')
 const LLM_API_KEY = process.env.LLM_API_KEY || ''
@@ -164,68 +161,26 @@ function extractBearerToken(req) {
 	return match?.[1] || ''
 }
 
-function verifyRuntimeJwt(token) {
-	if (!RUNTIME_JWT_SECRET || !token) return null
-
-	try {
-		const claims = jwt.verify(token, RUNTIME_JWT_SECRET, {
-			algorithms: ['HS256'],
-			issuer: RUNTIME_JWT_ISSUER,
-			audience: RUNTIME_JWT_AUDIENCE,
-		})
-
-		if (!claims || typeof claims !== 'object') return null
-		return claims
-	} catch {
-		return null
-	}
+function getRuntimeAuthToken() {
+	return RUNTIME_TOKEN || BRIDGE_SERVICE_TOKEN
 }
 
-function normalizeScopes(claims) {
-	const scope = claims?.scope || claims?.scopes || ''
+function isRuntimeTokenValid(token) {
+	const expectedToken = getRuntimeAuthToken()
 
-	if (Array.isArray(scope)) {
-		return scope.map(String)
-	}
+	if (!expectedToken) return true
 
-	if (typeof scope === 'string') {
-		return scope.split(/\s+/).filter(Boolean)
-	}
-
-	return []
+	return token === expectedToken
 }
 
-function hasScope(claims, requiredScope) {
-	const scopes = normalizeScopes(claims)
-	return scopes.includes('*') || scopes.includes(requiredScope)
-}
+function isServiceTokenValid(token) {
+	if (!BRIDGE_SERVICE_TOKEN) return true
 
-function authenticateToken(token) {
-	if (BRIDGE_SERVICE_TOKEN && token === BRIDGE_SERVICE_TOKEN) {
-		return {
-			type: 'service',
-			claims: null,
-		}
-	}
-
-	const claims = verifyRuntimeJwt(token)
-
-	if (claims) {
-		return {
-			type: 'runtime',
-			claims,
-		}
-	}
-
-	return null
-}
-
-function runtimeSessionMatches(claims, sessionId) {
-	return typeof claims?.sid === 'string' && claims.sid === sessionId
+	return token === BRIDGE_SERVICE_TOKEN
 }
 
 function requireServiceToken(req, res, next) {
-	if (!BRIDGE_SERVICE_TOKEN && !RUNTIME_JWT_SECRET) {
+	if (!BRIDGE_SERVICE_TOKEN && !RUNTIME_TOKEN) {
 		next()
 		return
 	}
@@ -233,17 +188,18 @@ function requireServiceToken(req, res, next) {
 	if (!BRIDGE_SERVICE_TOKEN) {
 		res.status(500).json({
 			success: false,
+			code: 'SERVICE_TOKEN_NOT_CONFIGURED',
 			error: 'PAGE_AGENT_BRIDGE_SERVICE_TOKEN is not configured',
 		})
 		return
 	}
 
 	const token = extractBearerToken(req)
-	const auth = authenticateToken(token)
 
-	if (auth?.type !== 'service') {
+	if (!isServiceTokenValid(token)) {
 		res.status(401).json({
 			success: false,
+			code: 'UNAUTHORIZED_SERVICE_REQUEST',
 			error: 'Unauthorized bridge service request',
 		})
 		return
@@ -253,28 +209,17 @@ function requireServiceToken(req, res, next) {
 }
 
 function requireLlmProxyToken(req, res, next) {
-	if (!BRIDGE_SERVICE_TOKEN && !RUNTIME_JWT_SECRET) {
+	if (!BRIDGE_SERVICE_TOKEN && !RUNTIME_TOKEN) {
 		next()
 		return
 	}
 
 	const token = extractBearerToken(req)
-	const auth = authenticateToken(token)
 
-	if (!auth) {
+	if (!isRuntimeTokenValid(token)) {
 		res.status(401).json({
 			error: {
 				message: 'Unauthorized LLM proxy request',
-				type: 'auth_error',
-			},
-		})
-		return
-	}
-
-	if (auth.type === 'runtime' && !hasScope(auth.claims, 'page-agent:llm')) {
-		res.status(403).json({
-			error: {
-				message: 'Runtime token does not have page-agent:llm scope',
 				type: 'auth_error',
 			},
 		})
@@ -422,37 +367,13 @@ wss.on('connection', (ws, req) => {
 	const sessionId = url.searchParams.get('session_id') || 'default'
 	const token = url.searchParams.get('token') || ''
 
-	if (BRIDGE_SERVICE_TOKEN || RUNTIME_JWT_SECRET) {
-		const auth = authenticateToken(token)
-
-		if (!auth) {
-			sendJson(ws, {
-				type: 'error',
-				error: 'Unauthorized websocket connection',
-			})
-			ws.close(1008, 'Unauthorized websocket connection')
-			return
-		}
-
-		if (auth.type === 'runtime') {
-			if (!runtimeSessionMatches(auth.claims, sessionId)) {
-				sendJson(ws, {
-					type: 'error',
-					error: 'Runtime token session does not match websocket session_id',
-				})
-				ws.close(1008, 'Runtime token session mismatch')
-				return
-			}
-
-			if (!hasScope(auth.claims, 'page-agent:ws')) {
-				sendJson(ws, {
-					type: 'error',
-					error: 'Runtime token does not have page-agent:ws scope',
-				})
-				ws.close(1008, 'Runtime token scope denied')
-				return
-			}
-		}
+	if (!isRuntimeTokenValid(token)) {
+		sendJson(ws, {
+			type: 'error',
+			error: 'Unauthorized websocket connection',
+		})
+		ws.close(1008, 'Unauthorized websocket connection')
+		return
 	}
 
 	sessions.set(sessionId, {
@@ -546,8 +467,13 @@ app.get('/health', (_req, res) => {
 		llm_proxy_configured: Boolean(LLM_BASE_URL && LLM_API_KEY && LLM_MODEL_NAME),
 
 		service_token_enabled: Boolean(BRIDGE_SERVICE_TOKEN),
-		runtime_jwt_enabled: Boolean(RUNTIME_JWT_SECRET),
-		token_enabled: Boolean(BRIDGE_SERVICE_TOKEN || RUNTIME_JWT_SECRET),
+		runtime_token_enabled: Boolean(RUNTIME_TOKEN),
+		runtime_auth_mode: RUNTIME_TOKEN
+			? 'runtime_token'
+			: BRIDGE_SERVICE_TOKEN
+				? 'service_token'
+				: 'disabled',
+		token_enabled: Boolean(BRIDGE_SERVICE_TOKEN || RUNTIME_TOKEN),
 
 		static_runtime_configured: fs.existsSync(runtimeFilePath),
 		static_runtime_url: `/static/${RUNTIME_FILE_NAME}`,
@@ -684,5 +610,10 @@ server.listen(PORT, HOST, () => {
 	console.log(`[bridge] websocket endpoint: ws://${HOST}:${PORT}/ws`)
 	console.log(`[bridge] llm proxy: ${LLM_BASE_URL ? 'configured' : 'not configured'}`)
 	console.log(`[bridge] service token auth: ${BRIDGE_SERVICE_TOKEN ? 'enabled' : 'disabled'}`)
-	console.log(`[bridge] runtime jwt auth: ${RUNTIME_JWT_SECRET ? 'enabled' : 'disabled'}`)
+	console.log(`[bridge] runtime token auth: ${getRuntimeAuthToken() ? 'enabled' : 'disabled'}`)
+	console.log(
+		`[bridge] runtime auth mode: ${
+			RUNTIME_TOKEN ? 'runtime_token' : BRIDGE_SERVICE_TOKEN ? 'service_token' : 'disabled'
+		}`
+	)
 })
