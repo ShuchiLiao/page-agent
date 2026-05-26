@@ -53,6 +53,22 @@ function resolveExecuteTimeoutSeconds(value) {
 	return Math.min(requestedTimeoutSeconds, EXECUTE_MAX_TIMEOUT_SECONDS)
 }
 
+const VALID_RISK_LEVELS = new Set(['low', 'high'])
+
+function normalizeRiskLevel(value) {
+	if (typeof value !== 'string') {
+		return null
+	}
+
+	const riskLevel = value.trim().toLowerCase()
+
+	if (VALID_RISK_LEVELS.has(riskLevel)) {
+		return riskLevel
+	}
+
+	return null
+}
+
 const HOST = process.env.PAGE_AGENT_BRIDGE_HOST || '0.0.0.0'
 const PORT = Number(process.env.PAGE_AGENT_BRIDGE_PORT || 8787)
 const BRIDGE_SERVICE_TOKEN =
@@ -529,10 +545,12 @@ app.post('/api/page-agent/execute', requireServiceToken, async (req, res) => {
 	const {
 		session_id: sessionId = 'default',
 		instruction,
-		risk_level: riskLevel = 'read_only',
+		risk_level: rawRiskLevel,
 		timeout_seconds: requestedTimeoutSeconds = EXECUTE_DEFAULT_TIMEOUT_SECONDS,
 		return_history: returnHistory = false,
 	} = req.body || {}
+
+	const riskLevel = normalizeRiskLevel(rawRiskLevel)
 
 	const timeoutSeconds = resolveExecuteTimeoutSeconds(requestedTimeoutSeconds)
 
@@ -541,6 +559,16 @@ app.post('/api/page-agent/execute', requireServiceToken, async (req, res) => {
 			success: false,
 			code: 'MISSING_INSTRUCTION',
 			error: 'Missing required field: instruction',
+		})
+		return
+	}
+
+	if (!riskLevel) {
+		res.status(400).json({
+			success: false,
+			code: 'INVALID_RISK_LEVEL',
+			error: 'Missing or invalid risk_level. Allowed values: low, high.',
+			session_id: sessionId,
 		})
 		return
 	}
@@ -592,6 +620,8 @@ app.post('/api/page-agent/execute', requireServiceToken, async (req, res) => {
 			data: result?.data ?? null,
 			error: result?.error ?? null,
 			code: result?.code ?? null,
+			risk_level: result?.risk_level ?? riskLevel,
+			need_manual_operation: result?.need_manual_operation ?? false,
 			request_id: requestId,
 			session_id: sessionId,
 		}

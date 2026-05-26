@@ -54,6 +54,37 @@ function sendJson(ws: WebSocket | undefined, payload: unknown) {
 	return true
 }
 
+type BridgeRiskLevel = 'low' | 'high'
+
+function normalizeBridgeRiskLevel(value: unknown): BridgeRiskLevel | null {
+	if (value === 'low' || value === 'high') {
+		return value
+	}
+	return null
+}
+
+function buildHighRiskGuideOnlyInstruction(instruction: string) {
+	return [
+		'你正在高风险安全指导模式下工作。',
+		'你可以导航到相关业务页面、定位相关菜单、定位相关记录或区域，并说明后续人工操作步骤。',
+		'但是不要执行任何最终业务动作。',
+		'严禁点击或触发：保存、提交、确认、删除、移除、清空、审批、启用、停用、重置、支付、派单、下发、发布、上传、导入、导出等按钮或动作。',
+		'严禁输入会导致业务数据被修改、提交或删除的内容。',
+		'到达相关页面或定位到相关区域后立即停止。',
+		'停止后请用文字说明：当前位置、已定位到什么、下一步人工需要核对什么、哪些动作必须由人工完成。',
+		'',
+		`用户原始请求：${instruction}`,
+	].join('\n')
+}
+
+function buildHighRiskNotice() {
+	return [
+		'该请求属于高风险操作，PageAgent 已进入“高风险安全指导模式”。',
+		'本次只会尽量导引到相关页面或定位到相关区域，不会代替用户执行业务操作。',
+		'请由有权限的人工用户核对目标对象、影响范围和页面提示后，手动完成保存、提交、删除、审批、启停等动作。',
+	].join('\n')
+}
+
 export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeClient {
 	const {
 		agent,
@@ -176,6 +207,7 @@ export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeC
 
 			const requestId = message.request_id
 			const instruction = message.instruction
+			const riskLevel = normalizeBridgeRiskLevel(message.risk_level)
 
 			if (!requestId) {
 				console.warn('[PageAgent bridge] missing request_id')
@@ -188,6 +220,21 @@ export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeC
 					request_id: requestId,
 					error: 'Missing instruction',
 				})
+				return
+			}
+
+			if (!riskLevel) {
+				sendJson(ws, {
+					type: 'result',
+					request_id: requestId,
+					result: {
+						success: false,
+						data: null,
+						error: 'Missing or invalid risk_level. Allowed values: low, high.',
+						code: 'INVALID_RISK_LEVEL',
+					},
+				})
+
 				return
 			}
 
@@ -209,14 +256,46 @@ export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeC
 			activeRequestId = requestId
 
 			try {
-				console.log('[PageAgent bridge] executing:', instruction)
-				const result = await agent.execute(instruction)
+				const isHighRisk = riskLevel === 'high'
+				const effectiveInstruction = isHighRisk
+					? buildHighRiskGuideOnlyInstruction(instruction)
+					: instruction
+				const resultCode = isHighRisk ? 'HIGH_RISK_MANUAL_OPERATION_REQUIRED' : null
+				const riskNotice = isHighRisk ? buildHighRiskNotice() : ''
+				const needManualOperation = isHighRisk
+
+				console.log('[PageAgent bridge] executing:', {
+					requestId,
+					riskLevel,
+					instruction: effectiveInstruction,
+				})
+
+				const result = await agent.execute(effectiveInstruction)
 
 				if (!cancelledRequestIds.has(requestId)) {
+					const dataParts: string[] = []
+
+					if (riskNotice) {
+						dataParts.push(riskNotice)
+					}
+
+					if (result.data) {
+						dataParts.push(result.data)
+					}
+
+					const data = dataParts.length > 0 ? dataParts.join('\n\n') : result.data || null
+
 					sendJson(ws, {
 						type: 'result',
 						request_id: requestId,
-						result,
+						result: {
+							...result,
+							success: result.success,
+							data,
+							code: resultCode,
+							risk_level: riskLevel,
+							need_manual_operation: needManualOperation,
+						},
 					})
 				} else {
 					console.warn(

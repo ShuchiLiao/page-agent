@@ -7723,6 +7723,31 @@ Here are examples of good output patterns. Use them as reference but never copy 
 	function sendJson(e, t) {
 		return !e || e.readyState !== WebSocket.OPEN ? !1 : (e.send(JSON.stringify(t)), !0)
 	}
+	function normalizeBridgeRiskLevel(e) {
+		return e === `low` || e === `high` ? e : null
+	}
+	function buildHighRiskGuideOnlyInstruction(e) {
+		return [
+			`你正在高风险安全指导模式下工作。`,
+			`你可以导航到相关业务页面、定位相关菜单、定位相关记录或区域，并说明后续人工操作步骤。`,
+			`但是不要执行任何最终业务动作。`,
+			`严禁点击或触发：保存、提交、确认、删除、移除、清空、审批、启用、停用、重置、支付、派单、下发、发布、上传、导入、导出等按钮或动作。`,
+			`严禁输入会导致业务数据被修改、提交或删除的内容。`,
+			`到达相关页面或定位到相关区域后立即停止。`,
+			`停止后请用文字说明：当前位置、已定位到什么、下一步人工需要核对什么、哪些动作必须由人工完成。`,
+			``,
+			`用户原始请求：${e}`,
+		].join(`
+`)
+	}
+	function buildHighRiskNotice() {
+		return [
+			`该请求属于高风险操作，PageAgent 已进入“高风险安全指导模式”。`,
+			`本次只会尽量导引到相关页面或定位到相关区域，不会代替用户执行业务操作。`,
+			`请由有权限的人工用户核对目标对象、影响范围和页面提示后，手动完成保存、提交、删除、审批、启停等动作。`,
+		].join(`
+`)
+	}
 	function connectDifyBridge(e) {
 		let {
 				agent: t,
@@ -7802,13 +7827,27 @@ Here are examples of good output patterns. Use them as reference but never copy 
 						}
 						if (n.type !== `execute`) return
 						let r = n.request_id,
-							i = n.instruction
+							i = n.instruction,
+							a = normalizeBridgeRiskLevel(n.risk_level)
 						if (!r) {
 							console.warn(`[PageAgent bridge] missing request_id`)
 							return
 						}
 						if (!i) {
 							sendJson(s, { type: `error`, request_id: r, error: `Missing instruction` })
+							return
+						}
+						if (!a) {
+							sendJson(s, {
+								type: `result`,
+								request_id: r,
+								result: {
+									success: !1,
+									data: null,
+									error: `Missing or invalid risk_level. Allowed values: low, high.`,
+									code: `INVALID_RISK_LEVEL`,
+								},
+							})
 							return
 						}
 						if (l) {
@@ -7826,14 +7865,44 @@ Here are examples of good output patterns. Use them as reference but never copy 
 						}
 						;((l = !0), (d = r))
 						try {
-							console.log(`[PageAgent bridge] executing:`, i)
-							let e = await t.execute(i)
-							f.has(r)
-								? console.warn(
-										`[PageAgent bridge] task result ignored because request was cancelled:`,
-										r
-									)
-								: sendJson(s, { type: `result`, request_id: r, result: e })
+							let e = a === `high`,
+								n = e ? buildHighRiskGuideOnlyInstruction(i) : i,
+								o = e ? `HIGH_RISK_MANUAL_OPERATION_REQUIRED` : null,
+								c = e ? buildHighRiskNotice() : ``,
+								l = e
+							console.log(`[PageAgent bridge] executing:`, {
+								requestId: r,
+								riskLevel: a,
+								instruction: n,
+							})
+							let u = await t.execute(n)
+							if (f.has(r))
+								console.warn(
+									`[PageAgent bridge] task result ignored because request was cancelled:`,
+									r
+								)
+							else {
+								let e = []
+								;(c && e.push(c), u.data && e.push(u.data))
+								let t =
+									e.length > 0
+										? e.join(`
+
+`)
+										: u.data || null
+								sendJson(s, {
+									type: `result`,
+									request_id: r,
+									result: {
+										...u,
+										success: u.success,
+										data: t,
+										code: o,
+										risk_level: a,
+										need_manual_operation: l,
+									},
+								})
+							}
 						} catch (e) {
 							f.has(r) ||
 								sendJson(s, {
