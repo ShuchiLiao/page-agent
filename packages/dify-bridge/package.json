@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "node src/server.js",
     "start": "node src/server.js",
-    "smoke:session": "node scripts/smoke-session-client.mjs"
+    "smoke:session": "node scripts/smoke-session-client.mjs",
+    "prepare:runtime": "mkdir -p public && cp ../page-agent/dist/iife/page-agent.demo.js public/page-agent.demo.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

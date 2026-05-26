@@ -12,6 +12,7 @@ export interface DifyBridgeClientOptions {
 export interface DifyBridgeClient {
 	disconnect: () => void
 	getSocket: () => WebSocket | undefined
+	cancelCurrentTask: (reason?: string) => boolean
 }
 
 function normalizeError(error: unknown) {
@@ -70,6 +71,69 @@ export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeC
 	let activeRequestId: string | null = null
 	const cancelledRequestIds = new Set<string>()
 
+	const buildCancelledResult = (reason: string) => ({
+		success: false,
+		data: null,
+		error: reason,
+		code: 'PAGE_AGENT_EXECUTION_CANCELLED',
+	})
+
+	const releaseRequestState = (requestId: string | null) => {
+		if (!requestId || activeRequestId === requestId) {
+			running = false
+			activeRequestId = null
+		}
+	}
+
+	const cancelCurrentTask = (reason = 'PageAgent execution cancelled by user') => {
+		const requestId = activeRequestId
+
+		agent.stop()
+
+		if (!requestId) return false
+
+		cancelledRequestIds.add(requestId)
+		releaseRequestState(requestId)
+
+		return sendJson(ws, {
+			type: 'cancelled',
+			request_id: requestId,
+			session_id: sessionId,
+			reason,
+			result: buildCancelledResult(reason),
+		})
+	}
+
+	const cancelRequestFromBridge = (requestId?: string, reason = 'PageAgent task cancelled') => {
+		const targetRequestId = requestId || activeRequestId
+
+		if (!targetRequestId) {
+			console.warn('[PageAgent bridge] cancel requested, but no active task exists:', reason)
+			return
+		}
+
+		if (activeRequestId && targetRequestId !== activeRequestId) {
+			console.warn('[PageAgent bridge] ignore cancel for non-active request:', targetRequestId)
+			return
+		}
+
+		cancelledRequestIds.add(targetRequestId)
+
+		console.warn('[PageAgent bridge] cancel current task:', reason)
+
+		try {
+			agent.stop()
+		} finally {
+			releaseRequestState(targetRequestId)
+
+			sendJson(ws, {
+				type: 'result',
+				request_id: targetRequestId,
+				result: buildCancelledResult(reason),
+			})
+		}
+	}
+
 	const connect = () => {
 		const url = buildBridgeURL(bridgeURL, sessionId, token)
 
@@ -104,11 +168,7 @@ export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeC
 			}
 
 			if (message.type === 'cancel') {
-				if (!message.request_id || message.request_id === activeRequestId) {
-					cancelledRequestIds.add(message.request_id || activeRequestId || '')
-					console.warn('[PageAgent bridge] cancel current task:', message.reason || '')
-					agent.stop()
-				}
+				cancelRequestFromBridge(message.request_id, message.reason)
 				return
 			}
 
@@ -138,7 +198,8 @@ export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeC
 					result: {
 						success: false,
 						data: null,
-						error: 'PageAgent is already running another task',
+						error: 'AI is already running another task',
+						active_request_id: activeRequestId,
 					},
 				})
 				return
@@ -176,9 +237,8 @@ export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeC
 					})
 				}
 			} finally {
-				running = false
-
 				if (activeRequestId === requestId) {
+					running = false
 					activeRequestId = null
 				}
 
@@ -204,18 +264,16 @@ export function connectDifyBridge(options: DifyBridgeClientOptions): DifyBridgeC
 	return {
 		disconnect() {
 			manuallyClosed = true
-
 			if (reconnectTimer) {
 				window.clearTimeout(reconnectTimer)
 			}
-
 			if (ws && ws.readyState === WebSocket.OPEN) {
 				ws.close()
 			}
 		},
-
 		getSocket() {
 			return ws
 		},
+		cancelCurrentTask,
 	}
 }

@@ -3,10 +3,12 @@
  */
 import { PageAgent, type PageAgentConfig } from './PageAgent'
 import { connectDifyBridge } from './difyBridgeClient'
+import { type RuntimeControlCapsule, mountRuntimeControlCapsule } from './runtimeControlCapsule'
 
 declare global {
 	interface Window {
 		pageAgentBridge?: ReturnType<typeof connectDifyBridge>
+		pageAgentRuntimeControl?: RuntimeControlCapsule
 	}
 }
 const currentScript = document.currentScript as HTMLScriptElement | null
@@ -39,6 +41,8 @@ if (autoInit) {
 	setTimeout(() => {
 		let config: PageAgentConfig
 		let showPanel = true
+		let showRuntimeControl = false
+		let uiStyle: PageAgentConfig['uiStyle'] = 'magic-girl'
 		let bridge = false
 		let bridgeURL = 'ws://127.0.0.1:8787/ws'
 		let bridgeToken = ''
@@ -56,8 +60,11 @@ if (autoInit) {
 			const llmProxy = url.searchParams.get('llmProxy') === 'true'
 
 			showPanel = ((url.searchParams.get('showPanel') as 'true' | 'false') || 'true') === 'true'
+			showRuntimeControl = url.searchParams.has('showRuntimeControl')
+				? url.searchParams.get('showRuntimeControl') !== 'false'
+				: !showPanel
 
-			const uiStyle = url.searchParams.get('uiStyle') === 'plain' ? 'plain' : 'magic-girl'
+			uiStyle = url.searchParams.get('uiStyle') === 'plain' ? 'plain' : 'magic-girl'
 
 			const model = url.searchParams.get('model') || (llmProxy ? 'bridge-default' : DEMO_MODEL)
 
@@ -91,9 +98,26 @@ if (autoInit) {
 
 		// Create agent
 		window.pageAgent = new PageAgent(config)
+		window.pageAgentRuntimeControl?.dispose()
 
 		if (showPanel) {
 			window.pageAgent.panel?.show()
+		}
+
+		if (showRuntimeControl) {
+			window.pageAgentRuntimeControl = mountRuntimeControlCapsule({
+				agent: window.pageAgent,
+				uiStyle,
+				onStop: () => {
+					const cancelledByBridge = window.pageAgentBridge?.cancelCurrentTask(
+						'PageAgent execution cancelled by user'
+					)
+
+					if (!cancelledByBridge) {
+						window.pageAgent?.stop()
+					}
+				},
+			})
 		}
 		if (bridge) {
 			window.pageAgentBridge?.disconnect()

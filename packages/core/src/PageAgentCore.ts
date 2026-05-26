@@ -24,6 +24,18 @@ import type {
 import { assert, fetchLlmsTxt, normalizeResponse, uid, waitFor } from './utils'
 import { FailureGuard } from './utils/failureGuard'
 
+function isAbortError(error: unknown) {
+	const candidate = error as { name?: string; message?: string; rawError?: { name?: string } }
+
+	return (
+		candidate?.rawError?.name === 'AbortError' ||
+		candidate?.name === 'AbortError' ||
+		candidate?.message === 'AbortError' ||
+		String(error) === 'AbortError' ||
+		String(error) === 'Error: AbortError'
+	)
+}
+
 export { tool, type PageAgentTool } from './tools'
 export type * from './types'
 
@@ -59,6 +71,7 @@ export type PageAgentCoreConfig = AgentConfig & { pageController: PageController
  *    - NOT included in LLM context
  *    - Types: thinking, executing, executed, retrying, error
  */
+
 export class PageAgentCore extends EventTarget {
 	readonly id = uid()
 	readonly config: PageAgentCoreConfig & { maxSteps: number }
@@ -124,7 +137,8 @@ export class PageAgentCore extends EventTarget {
 		})
 		this.#llm.addEventListener('error', (e) => {
 			const error = (e as CustomEvent).detail.error as Error | InvokeError
-			if ((error as any)?.rawError?.name === 'AbortError') return
+			// if ((error as any)?.rawError?.name === 'AbortError') return
+			if (isAbortError(error)) return
 			const message = String(error)
 			this.#emitActivity({ type: 'error', message })
 			// Also push to history for panel rendering
@@ -369,10 +383,19 @@ export class PageAgentCore extends EventTarget {
 				}
 			} catch (error: unknown) {
 				console.groupEnd() // to prevent nested groups
-				const isAbortError = (error as any)?.rawError?.name === 'AbortError'
+				// const isAbortError = (error as any)?.rawError?.name === 'AbortError'
 
-				console.error('Task failed', error)
-				const errorMessage = isAbortError ? 'Task stopped' : String(error)
+				// console.error('Task failed', error)
+				// const errorMessage = isAbortError ? 'Task stopped' : String(error)
+				const aborted = isAbortError(error)
+
+				if (aborted) {
+					console.warn('Task stopped')
+				} else {
+					console.error('Task failed', error)
+				}
+
+				const errorMessage = aborted ? 'Task stopped' : String(error)
 				this.#emitActivity({ type: 'error', message: errorMessage })
 				this.history.push({ type: 'error', message: errorMessage, rawResponse: error })
 				this.#emitHistoryChange()

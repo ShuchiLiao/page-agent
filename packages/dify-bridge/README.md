@@ -462,50 +462,48 @@ bridge 托管：
 
 ### 前端示例 1：使用 bridge 的 LLM proxy
 
-这种方式下，PageAgent runtime 的 LLM 请求会发到 bridge 的：
+这种方式下，PageAgent runtime 的 LLM 请求会发到 bridge 的 `/v1/chat/completions`，bridge 再转发到 `.env` 中配置的 `LLM_BASE_URL`。浏览器不直接持有真实 LLM API key。
 
-```text
-/v1/chat/completions
-```
-
-bridge 再转发到 `.env` 中配置的 `LLM_BASE_URL`。浏览器不直接持有真实 LLM API key。
+推荐先用配置对象描述 runtime 行为，再转换为 script URL：
 
 ```js
 const pageAgentConfig = {
   runtimeUrl: 'http://服务器IP:8787/static/page-agent.runtime.js',
+
+  bridge: true,
   bridgeURL: 'ws://服务器IP:8787/ws',
   bridgeHttpURL: 'http://服务器IP:8787',
+  bridgeToken: '<PAGE_AGENT_RUNTIME_TOKEN 或 PAGE_AGENT_BRIDGE_SERVICE_TOKEN>',
   sessionId: 'test-session-01',
 
-  // 如果配置了 PAGE_AGENT_RUNTIME_TOKEN，这里填 runtime token；
-  // 如果没有配置 PAGE_AGENT_RUNTIME_TOKEN，这里填 service token。
-  bridgeToken: '<PAGE_AGENT_RUNTIME_TOKEN 或 PAGE_AGENT_BRIDGE_SERVICE_TOKEN>',
-}
-
-const params = new URLSearchParams({
-  bridge: 'true',
-  bridgeURL: pageAgentConfig.bridgeURL,
-  bridgeToken: pageAgentConfig.bridgeToken,
-  sessionId: pageAgentConfig.sessionId,
-  bridgeHttpURL: pageAgentConfig.bridgeHttpURL,
-
-  // 关键：使用 bridge 的 LLM proxy。
-  llmProxy: 'true',
+  llmProxy: true,
   model: 'bridge-default',
 
-  // uiStyle 默认 plain，可选 magic-girl。
-  showPanel: 'false',
-  uiStyle: 'plain',
-  lang: 'zh-CN',
-})
+  showPanel: false,
+  showRuntimeControl: true,
+  uiStyle: 'plain', // "plain" or "magic-girl"
+  language: 'zh-CN',
+}
+
+const scriptUrl = new URL(pageAgentConfig.runtimeUrl)
+scriptUrl.searchParams.set('bridge', String(pageAgentConfig.bridge))
+scriptUrl.searchParams.set('bridgeURL', pageAgentConfig.bridgeURL)
+scriptUrl.searchParams.set('bridgeHttpURL', pageAgentConfig.bridgeHttpURL)
+scriptUrl.searchParams.set('bridgeToken', pageAgentConfig.bridgeToken)
+scriptUrl.searchParams.set('sessionId', pageAgentConfig.sessionId)
+scriptUrl.searchParams.set('llmProxy', String(pageAgentConfig.llmProxy))
+scriptUrl.searchParams.set('model', pageAgentConfig.model)
+scriptUrl.searchParams.set('showPanel', String(pageAgentConfig.showPanel))
+scriptUrl.searchParams.set('showRuntimeControl', String(pageAgentConfig.showRuntimeControl))
+scriptUrl.searchParams.set('uiStyle', pageAgentConfig.uiStyle)
+scriptUrl.searchParams.set('lang', pageAgentConfig.language)
 
 const script = document.createElement('script')
-script.src = `${pageAgentConfig.runtimeUrl}?${params.toString()}`
-script.async = true
+script.src = scriptUrl.toString()
+script.crossOrigin = 'anonymous'
 document.head.appendChild(script)
-
-window.__PAGE_AGENT_SESSION_ID__ = pageAgentConfig.sessionId
 ```
+注意：自动连接 bridge 时不要加 autoInit=false。只有你想手动 new window.PageAgent(...) 时，才使用 autoInit=false。
 
 ### 前端示例 2：使用自有模型网关或业务后端 LLM proxy
 
@@ -515,45 +513,42 @@ window.__PAGE_AGENT_SESSION_ID__ = pageAgentConfig.sessionId
 
 ```js
 const pageAgentConfig = {
-  runtimeUrl: 'http://服务器ip:8787/static/page-agent.runtime.js',
-  bridgeURL: 'ws://服务器ip:8787/ws',
+  runtimeUrl: 'http://服务器IP:8787/static/page-agent.runtime.js',
+
+  bridge: true,
+  bridgeURL: 'ws://服务器IP:8787/ws',
+  bridgeToken: '<PAGE_AGENT_RUNTIME_TOKEN 或 PAGE_AGENT_BRIDGE_SERVICE_TOKEN>',
   sessionId: 'test-session-01',
 
-  // 只用于连接 bridge 的 /ws。
-  bridgeToken: '<PAGE_AGENT_RUNTIME_TOKEN 或 PAGE_AGENT_BRIDGE_SERVICE_TOKEN>',
+  llmProxy: false,
+  model: 'your-model-name',
+  baseURL: 'https://your-model-gateway.example.com/v1',
+  apiKey: '<browser-visible-token-or-temporary-token>',
 
-  // 自有模型网关或业务后端 LLM proxy。
-  llmBaseURL: 'http://your_ip/llm/v1',
-  llmApiKey: '<LLM_GATEWAY_RUNTIME_TOKEN>',
-  llmModel: 'xxxxx',
+  showPanel: false,
+  showRuntimeControl: true,
+  uiStyle: 'magic-girl',
+  language: 'zh-CN',
 }
 
-const params = new URLSearchParams({
-  bridge: 'true',
-  bridgeURL: pageAgentConfig.bridgeURL,
-  bridgeToken: pageAgentConfig.bridgeToken,
-  sessionId: pageAgentConfig.sessionId,
-
-  // 关键：不使用 bridge 的 LLM proxy。
-  llmProxy: 'false',
-
-  // PageAgent runtime 直接调用自有模型网关。
-  baseURL: pageAgentConfig.llmBaseURL,
-  apiKey: pageAgentConfig.llmApiKey,
-  model: pageAgentConfig.llmModel,
-
-  // uiStyle 默认 plain，可选 magic-girl。
-  showPanel: 'false',
-  uiStyle: 'plain',
-  lang: 'zh-CN',
-})
+const scriptUrl = new URL(pageAgentConfig.runtimeUrl)
+scriptUrl.searchParams.set('bridge', String(pageAgentConfig.bridge))
+scriptUrl.searchParams.set('bridgeURL', pageAgentConfig.bridgeURL)
+scriptUrl.searchParams.set('bridgeToken', pageAgentConfig.bridgeToken)
+scriptUrl.searchParams.set('sessionId', pageAgentConfig.sessionId)
+scriptUrl.searchParams.set('llmProxy', String(pageAgentConfig.llmProxy))
+scriptUrl.searchParams.set('model', pageAgentConfig.model)
+scriptUrl.searchParams.set('baseURL', pageAgentConfig.baseURL)
+scriptUrl.searchParams.set('apiKey', pageAgentConfig.apiKey)
+scriptUrl.searchParams.set('showPanel', String(pageAgentConfig.showPanel))
+scriptUrl.searchParams.set('showRuntimeControl', String(pageAgentConfig.showRuntimeControl))
+scriptUrl.searchParams.set('uiStyle', pageAgentConfig.uiStyle)
+scriptUrl.searchParams.set('lang', pageAgentConfig.language)
 
 const script = document.createElement('script')
-script.src = `${pageAgentConfig.runtimeUrl}?${params.toString()}`
-script.async = true
+script.src = scriptUrl.toString()
+script.crossOrigin = 'anonymous'
 document.head.appendChild(script)
-
-window.__PAGE_AGENT_SESSION_ID__ = pageAgentConfig.sessionId
 ```
 
 ---

@@ -407,6 +407,24 @@ wss.on('connection', (ws, req) => {
 			session.lastSeenAt = nowIso()
 		}
 
+		if (message.type === 'cancelled') {
+			const pending = pendingRequests.get(message.request_id)
+			if (!pending) {
+				console.warn(`[bridge] no pending request for browser cancellation: ${message.request_id}`)
+				return
+			}
+
+			pending.resolve(
+				message.result || {
+					success: false,
+					data: null,
+					error: message.reason || 'PageAgent execution cancelled by user',
+					code: 'PAGE_AGENT_EXECUTION_CANCELLED',
+				}
+			)
+			return
+		}
+
 		if (message.type === 'result') {
 			const pending = pendingRequests.get(message.request_id)
 
@@ -573,6 +591,7 @@ app.post('/api/page-agent/execute', requireServiceToken, async (req, res) => {
 			success: Boolean(result?.success),
 			data: result?.data ?? null,
 			error: result?.error ?? null,
+			code: result?.code ?? null,
 			request_id: requestId,
 			session_id: sessionId,
 		}

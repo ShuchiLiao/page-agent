@@ -31,7 +31,7 @@
         "dev:ext": "npm run dev -w @page-agent/ext",
         "dev:demo": "npm run dev:demo --workspace=page-agent",
         "dev:bridge": "npm run dev --workspace=@page-agent/dify-bridge",
-        "build": "node scripts/build.js",
+        "build": "node scripts/build.js && npm run prepare:runtime --workspace=@page-agent/dify-bridge",
         "build:libs": "node scripts/build-libs.js",
         "build:website": "npm run build:website --workspace=@page-agent/website",
         "build:ext": "npm run zip -w @page-agent/ext",
