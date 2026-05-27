@@ -1,19 +1,19 @@
 {
-  "name": "@page-agent/dify-bridge",
-  "private": true,
-  "version": "1.0.0",
-  "type": "module",
-  "description": "Local HTTP/WebSocket bridge for Dify and PageAgent",
-  "scripts": {
-    "dev": "node src/server.js",
-    "start": "node src/server.js",
-    "smoke:session": "node scripts/smoke-session-client.mjs",
-    "prepare:runtime": "mkdir -p public && cp ../page-agent/dist/iife/page-agent.demo.js public/page-agent.demo.js"
-  },
-  "dependencies": {
-    "cors": "^2.8.5",
-    "dotenv": "^17.2.3",
-    "express": "^5.1.0",
-    "ws": "^8.18.3"
-  }
+	"name": "@page-agent/dify-bridge",
+	"private": true,
+	"version": "1.0.0",
+	"type": "module",
+	"description": "Local HTTP/WebSocket bridge for Dify and PageAgent",
+	"scripts": {
+		"dev": "node src/server.js",
+		"start": "node src/server.js",
+		"prepare:runtime": "node scripts/prepare-runtime.mjs",
+		"smoke:session": "node scripts/smoke-session-client.mjs"
+	},
+	"dependencies": {
+		"cors": "^2.8.5",
+		"dotenv": "^17.2.3",
+		"express": "^5.1.0",
+		"ws": "^8.18.3"
+	}
 }
