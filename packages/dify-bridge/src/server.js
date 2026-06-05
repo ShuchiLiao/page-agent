@@ -84,10 +84,10 @@ const LLM_BASE_URL = trimTrailingSlash(process.env.LLM_BASE_URL || '')
 const LLM_API_KEY = process.env.LLM_API_KEY || ''
 const LLM_MODEL_NAME = process.env.LLM_MODEL_NAME || ''
 const LLM_REQUEST_TIMEOUT_MS = Number(process.env.LLM_REQUEST_TIMEOUT_MS || 120000)
-
 const LLM_PROVIDER = (process.env.LLM_PROVIDER || 'openai').toLowerCase()
 const LLM_DISABLE_THINKING = (process.env.LLM_DISABLE_THINKING || 'false').toLowerCase() === 'true'
-const LLM_TOOL_CHOICE = process.env.LLM_TOOL_CHOICE || 'preserve'
+const LLM_TOOL_CHOICE = (process.env.LLM_TOOL_CHOICE || 'preserve').toLowerCase()
+const LLM_MAX_TOKENS = readPositiveNumberEnv('LLM_MAX_TOKENS', 0)
 
 const STATIC_DIR = process.env.PAGE_AGENT_STATIC_DIR || path.join(__dirname, '../public')
 const RUNTIME_FILE_NAME = process.env.PAGE_AGENT_RUNTIME_FILE_NAME || 'page-agent.demo.js'
@@ -135,6 +135,34 @@ function nowIso() {
 
 function trimTrailingSlash(value) {
 	return value.replace(/\/+$/, '')
+}
+
+function isLlmProxyConfigured() {
+	return Boolean(LLM_BASE_URL && LLM_MODEL_NAME)
+}
+
+function isQwenLikeProvider() {
+	const modelName = LLM_MODEL_NAME.toLowerCase()
+
+	return (
+		LLM_PROVIDER === 'dashscope' ||
+		LLM_PROVIDER === 'qwen' ||
+		LLM_PROVIDER === 'qwen-openai-compatible' ||
+		LLM_BASE_URL.includes('dashscope') ||
+		modelName.includes('qwen')
+	)
+}
+
+function buildLlmProxyHeaders() {
+	const headers = {
+		'Content-Type': 'application/json',
+	}
+
+	if (LLM_API_KEY) {
+		headers.Authorization = `Bearer ${LLM_API_KEY}`
+	}
+
+	return headers
 }
 
 function isWsOpen(ws) {
@@ -271,11 +299,6 @@ function assertLlmConfigured() {
 	if (!LLM_BASE_URL) {
 		throw new Error('LLM_BASE_URL is not configured')
 	}
-
-	if (!LLM_API_KEY) {
-		throw new Error('LLM_API_KEY is not configured')
-	}
-
 	if (!LLM_MODEL_NAME) {
 		throw new Error('LLM_MODEL_NAME is not configured')
 	}
@@ -287,20 +310,26 @@ function normalizeChatCompletionRequest(body) {
 		model: body?.model && body.model !== 'bridge-default' ? body.model : LLM_MODEL_NAME,
 	}
 
-	const providerIsDashScope = LLM_PROVIDER === 'dashscope' || LLM_BASE_URL.includes('dashscope')
+	if (
+		LLM_MAX_TOKENS > 0 &&
+		requestBody.max_tokens === undefined &&
+		requestBody.max_completion_tokens === undefined
+	) {
+		requestBody.max_tokens = LLM_MAX_TOKENS
+	}
 
-	if (providerIsDashScope) {
+	if (isQwenLikeProvider()) {
 		/**
-		 * DashScope/Qwen OpenAI-compatible tool calling currently accepts
-		 * tool_choice only as "auto" or "none".
+		 * Qwen / DashScope / local Qwen OpenAI-compatible endpoints may reject
+		 * tool_choice: "required" or named tool_choice objects.
 		 *
 		 * PageAgent may send:
 		 *   tool_choice: "required"
 		 * or:
 		 *   tool_choice: { type: "function", function: { name: "AgentOutput" } }
 		 *
-		 * That causes:
-		 *   InternalError.Algo.InvalidParameter
+		 * Keep bridge behavior conservative: normalize them to "auto" unless
+		 * LLM_TOOL_CHOICE=none is explicitly configured.
 		 */
 		if (
 			requestBody.tool_choice &&
@@ -315,8 +344,8 @@ function normalizeChatCompletionRequest(body) {
 		}
 
 		/**
-		 * Raw HTTP request equivalent of OpenAI SDK extra_body:
-		 *   extra_body: { enable_thinking: false }
+		 * Qwen thinking mode can make tool-call outputs unstable in browser agents.
+		 * Disable it when LLM_DISABLE_THINKING=true.
 		 */
 		if (LLM_DISABLE_THINKING) {
 			requestBody.enable_thinking = false
@@ -350,10 +379,7 @@ async function forwardChatCompletions(req, res) {
 
 		const upstreamResponse = await fetch(upstreamURL, {
 			method: 'POST',
-			headers: {
-				Authorization: `Bearer ${LLM_API_KEY}`,
-				'Content-Type': 'application/json',
-			},
+			headers: buildLlmProxyHeaders(),
 			body: JSON.stringify(requestBody),
 			signal: controller.signal,
 		})
@@ -498,7 +524,7 @@ app.get('/health', (_req, res) => {
 		execute_default_timeout_seconds: EXECUTE_DEFAULT_TIMEOUT_SECONDS,
 		execute_max_timeout_seconds: EXECUTE_MAX_TIMEOUT_SECONDS,
 
-		llm_proxy_configured: Boolean(LLM_BASE_URL && LLM_API_KEY && LLM_MODEL_NAME),
+		llm_proxy_configured: isLlmProxyConfigured(),
 
 		service_token_enabled: Boolean(BRIDGE_SERVICE_TOKEN),
 		runtime_token_enabled: Boolean(RUNTIME_TOKEN),
@@ -520,10 +546,15 @@ app.get('/health', (_req, res) => {
 app.get('/api/llm/config', requireServiceToken, (_req, res) => {
 	res.json({
 		success: true,
-		configured: Boolean(LLM_BASE_URL && LLM_API_KEY && LLM_MODEL_NAME),
+		configured: isLlmProxyConfigured(),
 		model: LLM_MODEL_NAME || null,
+		provider: LLM_PROVIDER,
 		base_url_configured: Boolean(LLM_BASE_URL),
 		api_key_configured: Boolean(LLM_API_KEY),
+		api_key_required: false,
+		disable_thinking: LLM_DISABLE_THINKING,
+		tool_choice: LLM_TOOL_CHOICE,
+		max_tokens: LLM_MAX_TOKENS > 0 ? LLM_MAX_TOKENS : null,
 	})
 })
 

@@ -20,7 +20,7 @@ page-agent-bridge
 
 ### 1. 下载 bridge 镜像
 
-登录 https://hub.eztolink.net:5447，下载ai/page-agent-bridge:local
+登录 https://hub.eztolink.net:5447，下载ai/page-agent-bridge:v1.1
 
 ### 2. 准备环境变量
 
@@ -38,15 +38,19 @@ PAGE_AGENT_BRIDGE_SERVICE_TOKEN=replace-with-long-random-service-token
 PAGE_AGENT_RUNTIME_TOKEN=replace-with-long-random-runtime-token
 
 # 如果使用 bridge 的 LLM proxy，需要配置以下变量。
-LLM_BASE_URL=https://your-openai-compatible-base-url/v1
-LLM_API_KEY=your-api-key
-LLM_MODEL_NAME=your-model-name
+# 示例：本地 Qwen OpenAI-compatible 服务。
+LLM_BASE_URL=http://192.168.10.11:8001/v1
+LLM_API_KEY=
+LLM_MODEL_NAME=Qwen3.5-35B-A3B
 
-# 阿里通义千问是dashscope, 需要特殊设置LLM_PROVIDER和LLM_DISABLE_THINKING
-# 其他模型通常设置LLM_PROVIDER=openai，LLM_DISABLE_THINKING=false
-LLM_PROVIDER=dashscope
+# 本地 Qwen 建议使用 qwen provider，提高工具调用稳定性。
+LLM_PROVIDER=qwen
 LLM_DISABLE_THINKING=true
 LLM_TOOL_CHOICE=auto
+
+# 可选。
+# 建议先用 4096 或 8192；不配置则由请求或上游模型服务默认值决定。
+LLM_MAX_TOKENS=4096
 
 PAGE_AGENT_EXECUTE_DEFAULT_TIMEOUT_SECONDS=180
 PAGE_AGENT_EXECUTE_MAX_TIMEOUT_SECONDS=300
@@ -61,12 +65,12 @@ PAGE_AGENT_RUNTIME_ALIAS_FILE_NAME=page-agent.runtime.js
 
 
 ### 3. 启动 bridge 容器
-准备 docker-compose.page-agent-bridge.yaml文件如下：
+在 Dify 的 `docker` 目录下准备 docker-compose.page-agent-bridge.yaml文件如下：
 ```code
 name: page-agent-bridge-stack
 services:
   page-agent-bridge:
-    image: page-agent-bridge:local
+    image: page-agent-bridge:v1.1
     container_name: page-agent-bridge
     env_file:
       - .env.page-agent-bridge
@@ -95,11 +99,16 @@ networks:
 
 在 Dify 的 `docker` 目录下执行：
 
+1. 启动dify 容器
+```bash
+docker compose up -d
+```
+2. 启动page agent bridge 容器
 ```bash
 docker compose -f docker-compose.page-agent-bridge.yaml up -d
 ```
 
-检查服务状态：
+3.检查page agent bridge服务状态：
 
 ```bash
 curl http://127.0.0.1:8787/health
@@ -130,14 +139,14 @@ curl -X POST "http://127.0.0.1:8787/api/page-agent/execute" \
   -d '{
     "session_id": "test-session-01",
     "instruction": "读取当前网页标题，并简要说明当前页面是什么系统页面。",
-    "risk_level": "read_only",
+    "risk_level": "low",
     "timeout_seconds": 180,
     "return_history": false
   }'
 ```
 如：
 ```bash
-curl -X POST "http://127.0.0.1:8787/api/page-agent/execute" -H "Authorization: Bearer replace-with-long-random-service-token" -H "Content-Type: application/json" -d '{"session_id":"test-session-01","instruction":"读取当前网页标题，并简要说明当前页面是什么系统页面。","risk_level":"read_only","timeout_seconds":180,"return_history":false}'
+curl -X POST "http://127.0.0.1:8787/api/page-agent/execute" -H "Authorization: Bearer replace-with-long-random-service-token" -H "Content-Type: application/json" -d '{"session_id":"test-session-01","instruction":"读取当前网页标题，并简要说明当前页面是什么系统页面。","risk_level":"low","timeout_seconds":180,"return_history":false}'
 ```
 Dify 容器内调用时，URL 使用：
 
@@ -146,6 +155,8 @@ http://page-agent-bridge:8787/api/page-agent/execute
 ```
 
 ---
+
+## 详细介绍：
 
 ## 一、任务边界
 
@@ -283,11 +294,23 @@ PAGE_AGENT_RUNTIME_TOKEN=replace-with-long-random-runtime-token
 
 ```env
 LLM_BASE_URL=https://your-openai-compatible-base-url/v1
-LLM_API_KEY=your-api-key
+# API key 可为空；为空时 bridge 不会向上游模型服务发送 Authorization header。
+LLM_API_KEY=
 LLM_MODEL_NAME=your-model-name
 LLM_PROVIDER=openai
 LLM_DISABLE_THINKING=false
 LLM_TOOL_CHOICE=auto
+# 可选。
+# LLM_MAX_TOKENS=4096
+
+# 本地 Qwen 示例
+LLM_BASE_URL=http://192.168.10.11:8001/v1
+LLM_API_KEY=
+LLM_MODEL_NAME=Qwen3.5-35B-A3B
+LLM_PROVIDER=qwen
+LLM_DISABLE_THINKING=true
+LLM_TOOL_CHOICE=auto
+LLM_MAX_TOKENS=4096
 ```
 
 浏览器 runtime 不直接持有 LLM API key。PageAgent runtime 调用 bridge 的：
@@ -391,7 +414,7 @@ Content-Type: application/json
 {
   "session_id": "test-session-01",
   "instruction": "读取当前网页标题，并简要说明当前页面是什么系统页面。",
-  "risk_level": "read_only",
+  "risk_level": "low",
   "timeout_seconds": 180,
   "return_history": false
 }
@@ -402,7 +425,7 @@ Content-Type: application/json
 ```text
 session_id：目标浏览器 runtime 的 sessionId。必须由业务前端或业务后端提供。
 instruction：要让 PageAgent 执行的自然语言任务。
-risk_level：建议使用 read_only / low_risk / high_risk。bridge 只转发该字段。
+risk_level：使用 low / high。bridge 只转发该字段。
 timeout_seconds：本次 HTTP 请求等待 PageAgent 返回结果的时间。bridge 会限制最大值。
 return_history：是否返回 PageAgent 执行历史和原始结果。调试时可设为 true。
 ```
@@ -462,30 +485,50 @@ bridge 托管：
 
 ### 前端示例 1：使用 bridge 的 LLM proxy
 
-这种方式下，PageAgent runtime 的 LLM 请求会发到 bridge 的 `/v1/chat/completions`，bridge 再转发到 `.env` 中配置的 `LLM_BASE_URL`。浏览器不直接持有真实 LLM API key。
+这种方式下，PageAgent runtime 的 LLM 请求会发到 bridge 的 `/v1/chat/completions`，bridge 再转发到 `.env` 中配置的 `LLM_BASE_URL`。
 
 推荐先用配置对象描述 runtime 行为，再转换为 script URL：
 
 ```js
 const pageAgentConfig = {
+  // bridge 托管的 runtime 文件。
+  // 生产环境建议由业务后端返回这个地址，不要在多个地方手写。
   runtimeUrl: 'http://服务器IP:8787/static/page-agent.runtime.js',
 
+  // 连接 page-agent-bridge。
   bridge: true,
   bridgeURL: 'ws://服务器IP:8787/ws',
   bridgeHttpURL: 'http://服务器IP:8787',
-  bridgeToken: '<PAGE_AGENT_RUNTIME_TOKEN 或 PAGE_AGENT_BRIDGE_SERVICE_TOKEN>',
+
+  // 浏览器 runtime token。
+  // 对应 .env.page-agent-bridge 中的 PAGE_AGENT_RUNTIME_TOKEN。
+  // 不要使用 PAGE_AGENT_BRIDGE_SERVICE_TOKEN。
+  bridgeToken: 'replace-with-long-random-runtime-token',
+
+  // 每个业务页面/用户/标签页应使用稳定且可区分的 sessionId。
+  // Dify 调 /api/page-agent/execute 时必须传同一个 session_id。
   sessionId: 'test-session-01',
 
+  // 使用 bridge 的 LLM proxy。
+  // 浏览器不会直连本地大模型地址，也不会持有真实 LLM API key。
   llmProxy: true,
+
+  // 固定写 bridge-default。
+  // bridge 会在服务端把它替换成 .env 里的 LLM_MODEL_NAME，例如 Qwen3.5-35B-A3B。
   model: 'bridge-default',
 
+  // 隐藏 PageAgent 对话面板，只保留右下角运行胶囊。
   showPanel: false,
   showRuntimeControl: true,
-  uiStyle: 'plain', // "plain" or "magic-girl"
+
+  // "plain" 或 "magic-girl"
+  uiStyle: 'plain',
+
   language: 'zh-CN',
 }
 
 const scriptUrl = new URL(pageAgentConfig.runtimeUrl)
+
 scriptUrl.searchParams.set('bridge', String(pageAgentConfig.bridge))
 scriptUrl.searchParams.set('bridgeURL', pageAgentConfig.bridgeURL)
 scriptUrl.searchParams.set('bridgeHttpURL', pageAgentConfig.bridgeHttpURL)
@@ -503,6 +546,7 @@ script.src = scriptUrl.toString()
 script.crossOrigin = 'anonymous'
 document.head.appendChild(script)
 ```
+注意：使用 `llmProxy=true` 时，前端不要配置真实大模型地址、真实模型名称或真实 LLM API key。本地模型地址、模型名称、thinking/tool_choice 等兼容参数只应配置在 `.env.page-agent-bridge` 中。
 注意：自动连接 bridge 时不要加 autoInit=false。只有你想手动 new window.PageAgent(...) 时，才使用 autoInit=false。
 
 ### 前端示例 2：使用自有模型网关或业务后端 LLM proxy
@@ -550,8 +594,9 @@ script.src = scriptUrl.toString()
 script.crossOrigin = 'anonymous'
 document.head.appendChild(script)
 ```
-
 ---
+只有在浏览器确实能够安全访问自有模型网关，且不会暴露敏感 API key 时，才使用 `llmProxy=false`。对于本地 Qwen 部署，推荐优先使用前端示例 1，通过 bridge 代理 LLM 请求。
+
 
 ## 八、Dify 调用方式
 
@@ -576,7 +621,7 @@ Body：
 {
   "session_id": "{{page_agent_session_id}}",
   "instruction": "{{instruction}}",
-  "risk_level": "read_only",
+  "risk_level": "low",
   "timeout_seconds": 180,
   "return_history": false
 }
